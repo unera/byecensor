@@ -77,6 +77,11 @@ class TunService : VpnService() {
 
     private fun shut() {
         runCatching { tun?.close() }
+        // the exclusion from the VPN is undone with the interface: leaving the process bound to a
+        // network that no longer exists is how the app ends up without DNS after tun is switched off
+        runCatching {
+            getSystemService(android.net.ConnectivityManager::class.java)?.bindProcessToNetwork(null)
+        }
         tun = null
         val was = State.fd
         State.fd = -1

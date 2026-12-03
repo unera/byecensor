@@ -120,6 +120,14 @@ class ProxyService : Service() {
     private fun startEverything(): Boolean = synchronized(restartLock) { startEverythingLocked() }
 
     private fun startEverythingLocked(): Boolean {
+        // An app that was excluded from a VPN keeps the network binding that exclusion made, and
+        // that binding can outlive the interface it was made for — after which the process has a
+        // network without DNS: x.uvw.ru resolves from every other app and not from this one, and a
+        // child process started from here inherits the same hole. Asking for the default network
+        // again is free when the binding is already right, and repairs it when it is not.
+        runCatching {
+            getSystemService(ConnectivityManager::class.java)?.bindProcessToNetwork(null)
+        }
         // a kernel left over from a killed app instance still holds the ports, and the new one
         // then binds nothing while the old one serves a config nobody remembers. This is the one
         // moment when a stray can be told apart from a restart in flight.
