@@ -40,7 +40,7 @@ class SectionActivity : AppCompatActivity() {
         super.onResume()
         // человек уходил на системный экран и, возможно, что-то там переключил
         if (section != "update") return
-        if (Updater.canInstall(this) != canInstall) recreate()
+        if (Updater.canInstall(this) != canInstall) render()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -67,6 +67,18 @@ class SectionActivity : AppCompatActivity() {
                 addView(root)
             })
         }
+        render()
+    }
+
+    /**
+     * Draw the section that this screen is.
+     *
+     * Called once from [onCreate] and again after something was edited: a screen that redraws
+     * itself in place cannot go stale, which is what `render()` was doing badly here — the list
+     * kept showing the name the server had before the edit until the person left and came back.
+     */
+    private fun render() {
+        root.removeAllViews()
         when (section) {
             "params" -> params()
             "update" -> update()
@@ -91,7 +103,7 @@ class SectionActivity : AppCompatActivity() {
     /** Save one value and mark the kernel's config stale. */
     private fun saved() {
         store.configDirty = true
-        recreate()
+        render()
     }
 
     private fun header(text: String, action: Int = 0, onAction: (() -> Unit)? = null) {
@@ -158,7 +170,7 @@ class SectionActivity : AppCompatActivity() {
                 .setSingleChoiceItems(options, Updater.Interval.entries.indexOf(interval)) { dialog, which ->
                     store.updateInterval = Updater.Interval.entries[which].key
                     dialog.dismiss()
-                    recreate()
+                    render()
                 }
                 .setNegativeButton(android.R.string.cancel, null)
                 .show()
@@ -516,7 +528,7 @@ class SectionActivity : AppCompatActivity() {
                 isClickable = true
                 setOnLongClickListener {
                     onForget(domain)
-                    recreate()
+                    render()
                     true
                 }
                 layoutParams = ViewGroup.MarginLayoutParams(
@@ -547,7 +559,7 @@ class SectionActivity : AppCompatActivity() {
                 toast("введите домен")
             } else {
                 onAdd(value)
-                recreate()
+                render()
             }
         })
     }
@@ -585,7 +597,7 @@ class SectionActivity : AppCompatActivity() {
                     .setNegativeButton(android.R.string.cancel, null)
                     .setPositiveButton("Удалить") { _, _ ->
                         store.forget(server)
-                        recreate()
+                        render()
                     }
                     .show()
                 true
@@ -617,9 +629,9 @@ class SectionActivity : AppCompatActivity() {
                 when (labels[index]) {
                     "Сделать активным" -> {
                         store.select(server)
-                        recreate()
+                        render()
                     }
-                    "Изменить ссылку" -> LinkEditor.show(this, store, server) { recreate() }
+                    "Изменить ссылку" -> LinkEditor.show(this, store, server) { render() }
                     else -> forget(server)
                 }
             }
@@ -634,7 +646,7 @@ class SectionActivity : AppCompatActivity() {
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton("Удалить") { _, _ ->
                 store.forget(server)
-                recreate()
+                render()
             }
             .show()
     }
@@ -672,7 +684,7 @@ class SectionActivity : AppCompatActivity() {
      * text it refreshes is a button you have to hunt for.
      */
     private fun log() {
-        header(title(), R.drawable.ic_refresh) { recreate() }
+        header(title(), R.drawable.ic_refresh) { render() }
         val lines = ProxyService.State.lines.takeLast(400)
         val text = TextView(this).apply {
             this.text = coloured(lines)
@@ -718,7 +730,7 @@ class SectionActivity : AppCompatActivity() {
         if (direct.isNotEmpty()) {
             val added = store.add(direct)
             toast(if (added == 0) "такие ссылки уже есть" else "добавлено: $added")
-            recreate()
+            render()
             return
         }
         // a mieru profile is JSON, not a link: the second engine comes in through this door
@@ -726,7 +738,7 @@ class SectionActivity : AppCompatActivity() {
         if (imported.isNotEmpty()) {
             val added = store.add(imported)
             toast(if (added == 0) "такой профиль уже есть" else "добавлено профилей: $added")
-            recreate()
+            render()
             return
         }
         if (text.startsWith("http://") || text.startsWith("https://")) {
@@ -738,7 +750,7 @@ class SectionActivity : AppCompatActivity() {
                         val added = store.add(servers)
                         runOnUiThread {
                             toast(if (added == 0) "новых серверов нет" else "добавлено: $added")
-                            recreate()
+                            render()
                         }
                     }
                     .onFailure { error ->
