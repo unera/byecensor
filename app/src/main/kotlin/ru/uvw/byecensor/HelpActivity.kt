@@ -9,11 +9,13 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 
 /**
- * How to point an app at this proxy, per app.
+ * How to point an app at this proxy, per app — and what changes when the tun switch is on.
  *
  * A proxy nobody can configure is a proxy nobody uses, and every app hides its proxy settings
  * somewhere else. The screen is a list of what is known — and what is not: Chrome and YouTube take
- * no proxy of their own, so saying "turn it on there" would be a lie that costs an hour.
+ * no proxy of their own, and saying "turn it on there" would be a lie that costs an hour. The tun
+ * mode is the answer to exactly that gap, and it has a price of its own, so it is spelled out
+ * rather than sold.
  */
 class HelpActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -67,7 +69,10 @@ class HelpActivity : AppCompatActivity() {
                 text = "Приложения, настроенные на этот прокси, без запущенного Bye, Censor! работать " +
                     "не будут: они стучатся в 127.0.0.1:1099, а слушать там некому.\n\n" +
                     "Если приложение пишет «нет сети» — откройте Bye, Censor!. Прокси поднимается сам, " +
-                    "как только приложение открыто."
+                    "как только приложение открыто.\n\n" +
+                    "С включённым режимом tun настраивать ничего не нужно: через сервер идёт весь " +
+                    "телефон, и приложения без своих настроек прокси тоже. Но система видит VPN, а " +
+                    "банки и госуслуги такие соединения не любят — см. раздел «Режим tun»."
                 textSize = 14f
                 setTextColor(Color.parseColor("#d8c9c7"))
                 setPadding(0, dp(8), 0, 0)
@@ -117,6 +122,9 @@ class HelpActivity : AppCompatActivity() {
             системные, а системный прокси на Android — только HTTP, без SOCKS. Так что обычный
             Chrome пойдёт мимо прокси.
 
+            В режиме tun это перестаёт быть проблемой: браузер ничего не настраивает, трафик идёт
+            через туннель. Цена — системный значок VPN, см. «Режим tun».
+
             Если браузер через прокси нужен — есть Chromium-браузеры, которые ставят расширения
             из Chrome Web Store: Lemur Browser и Mises Browser. В них ставится Proxy SwitchyOmega
             (или его новая версия ZeroOmega), а он умеет SOCKS5 с логином и паролем.
@@ -132,7 +140,8 @@ class HelpActivity : AppCompatActivity() {
             оно ходит как системное.
 
             Через прокси YouTube пойдёт только если смотреть его в браузере, который умеет
-            SOCKS, — но см. выше: Chrome не умеет.
+            SOCKS, — но см. выше: Chrome не умеет. Приложение YouTube выйдет через сервер только
+            в режиме tun, где настройки не нужны вовсе.
             """.trimIndent(),
         )
 
@@ -156,13 +165,69 @@ class HelpActivity : AppCompatActivity() {
             """.trimIndent(),
         )
 
+        section(root, "Режим tun", "Весь телефон через сервер — и системный значок VPN")
+        root.addView(Ui.card(this).apply {
+            addView(TextView(this@HelpActivity).apply {
+                text = """
+                Переключатель «режим tun» — это предпочтение, а не кнопка. Он говорит: когда
+                большая кнопка включена, нести весь телефон, а не только приложения, настроенные
+                на прокси. Поэтому:
+
+                · большая кнопка выключена — прокси поднят и идёт напрямую, tun выключен, даже
+                  если переключатель включён (он при этом остаётся включённым);
+                · большая кнопка включена и переключатель включён — трафик идёт через сервер и
+                  tun поднят: приложениям не нужны никакие настройки прокси.
+
+                Цена: система показывает VPN, и приложения, которые с VPN отказываются работать
+                (банки, госуслуги, иногда доставки), откажутся и здесь. Это не поломка, а сам
+                режим. Кому нужны такие приложения — держите tun выключенным и направляйте в
+                прокси то, что умеет.
+
+                Что видно, когда всё получилось: в статусе «Соединено · tun», в шторке — значок
+                VPN, а приложения без настроек прокси начинают работать. Если написано
+                «· tun не поднят» — система не дала разрешение на VPN или ядро не приняло
+                интерфейс; подробности в журнале.
+                """.trimIndent()
+                textSize = 14f
+                setTextColor(Color.parseColor("#c9c9c9"))
+                setPadding(0, dp(6), 0, 0)
+                setLineSpacing(dp(4).toFloat(), 1f)
+            })
+        })
+
+        section(root, "Профиль mieru", "Второй движок, для тех же кнопок")
+        root.addView(Ui.card(this).apply {
+            addView(TextView(this@HelpActivity).apply {
+                text = """
+                Кроме ссылок vless://, vmess://, trojan:// и ss:// приложение принимает профиль
+                mieru — тот самый JSON, который выводит «mieru export config» (или его кусок: один
+                профиль). Скопируйте его в буфер и нажмите «+»: в списке появится строка
+                MIERU / TCP или MIERU / UDP.
+
+                Внутри mieru работает иначе, чем остальные: приложение поднимает своего клиента на
+                телефоне, а ядро несёт трафик в него. Для вас это значит, что списки доменов,
+                кнопка «напрямую», двери WhatsApp и счётчик трафика работают точно так же, и
+                mieru можно включить как в обычном режиме, так и в режиме tun.
+
+                Профиль хранится целиком, со всеми полями mieru (мультиплексирование, handshake,
+                traffic pattern), — в «Изменить ссылку» вы увидите тот же JSON.
+                """.trimIndent()
+                textSize = 14f
+                setTextColor(Color.parseColor("#c9c9c9"))
+                setPadding(0, dp(6), 0, 0)
+                setLineSpacing(dp(4).toFloat(), 1f)
+            })
+        })
+
         section(root, "Как это работает", "Коротко")
         root.addView(Ui.card(this).apply {
             addView(Ui.line(this@HelpActivity,
                 "На телефоне поднят локальный SOCKS-прокси на 127.0.0.1:1099 с логином и паролем. " +
                     "Он не VPN: приложения, которые ругаются на включённый VPN, его не видят. " +
                     "Кнопка на главном экране выбирает, идти ли трафику через сервер или напрямую — " +
-                    "сам прокси при этом работает всегда."))
+                    "сам прокси при этом работает всегда.\n\n" +
+                    "Справа от кнопки — одна кнопка тестов: сервер, прокси и скорость в её меню. " +
+                    "Слева — переключатель tun, который добавляет к этому целый телефон."))
         })
     }
 
