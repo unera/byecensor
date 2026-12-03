@@ -38,7 +38,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  * exactly where they were.
  */
 class ProxyService : Service() {
-    private var process: Process? = null
+    private var kernel: FdClear.Spawned? = null
     /** The mieru client, while a mieru profile is the chosen uplink. */
     private var mieru: Process? = null
     /**
@@ -76,14 +76,14 @@ class ProxyService : Service() {
                 // toggles the mode that way). When there is no kernel yet there is nothing to
                 // replace — and a "replace" alone would never bind the front ports, so the
                 // kernel would listen on a port nothing is pointed at.
-                if (process == null) {
+                if (kernel == null) {
                     return if (startEverything()) START_STICKY else START_NOT_STICKY
                 }
                 replaceKernel()
                 return START_STICKY
             }
         }
-        if (process != null) return START_STICKY
+        if (kernel != null) return START_STICKY
         startForeground(NOTIFICATION_ID, notification("Запускаю ядро…"))
         return if (startEverything()) START_STICKY else START_NOT_STICKY
     }
@@ -135,7 +135,7 @@ class ProxyService : Service() {
         val manager = getSystemService(ConnectivityManager::class.java) ?: return
         val callback = object : android.net.ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: android.net.Network) {
-                if (process == null) return
+                if (kernel == null) return
                 // Our own tun interface arrives as a VPN network. Reacting to it restarted the
                 // kernel the moment the tunnel came up, and the tunnel came up again — a loop the
                 // journal showed as "сеть сменилась" right after "интерфейс поднят".
@@ -163,9 +163,9 @@ class ProxyService : Service() {
         healthThread = Thread {
             val store = Store(this)
             var failures = 0
-            while (process != null) {
+            while (kernel != null) {
                 Thread.sleep(45_000)
-                if (process == null) break
+                if (kernel == null) break
                 val answer = runCatching {
                     Probe.socks(store.port, store.user, store.password, timeoutMs = 6000)
                 }.getOrNull()
@@ -173,7 +173,7 @@ class ProxyService : Service() {
                     failures = 0
                 } else {
                     failures += 1
-                    if (failures >= 2 && process != null) {
+                    if (failures >= 2 && kernel != null) {
                         State.log("туннель не отвечает дважды: перезапускаю ядро")
                         failures = 0
                         replaceKernel()
@@ -224,28 +224,20 @@ class ProxyService : Service() {
         val mieruPort = if (viaServer && server != null && server.protocol == Server.MIERU) {
             startMieru(server)
         } else 0
-        // the tun descriptor belongs to this process, so the kernel can simply be told its number
+        // the tun descriptor belongs to this process, and the kernel is started by our own C so it
+        // can inherit it: Java's launcher hands a child nothing but stdio (measured)
         val tunFd = if (store.tunMode) TunService.State.fd else -1
-        // …but only after it is made inheritable: Java marks descriptors close-on-exec, and without
-        // this the kernel is started with a number that points at nothing ("bad file descriptor")
-        val useTun = tunFd >= 0 && FdClear.clear(tunFd)
-        if (tunFd >= 0 && !useTun) {
-            State.error = "дескриптор tun не наследуется — туннель выключен"
-            State.log("tun: ${State.error}")
-            // an interface nobody reads is worse than no interface: the phone would lose the network
-            runCatching { TunService.stop(this) }
-        }
         val (certFile, keyFile) = waCertificate()
         val config = Config.build(
             server, FrontPort.kernelPort(store.port), store.user, store.password,
             store.directDomains, store.proxyDomains, viaServer,
             if (store.httpPort > 0) FrontPort.kernelPort(store.httpPort) else 0,
             store.waChatPort, store.waMediaPort, certFile, keyFile, store.muxEnabled,
-            Traffic.API_PORT, mieruPort, useTun,
+            Traffic.API_PORT, mieruPort, tunFd >= 0,
         )
         State.totalUp = store.trafficUp
         State.totalDown = store.trafficDown
-        startKernel(config.toString(), if (useTun) tunFd else -1)
+        startKernel(config.toString(), tunFd)
     }
 
     /**
@@ -326,9 +318,9 @@ class ProxyService : Service() {
             val store = Store(this)
             val binary = File(applicationInfo.nativeLibraryDir, "libxray.so")
             val assets = File(filesDir, "assets")
-            while (process != null) {
+            while (kernel != null) {
                 Thread.sleep(TRAFFIC_TICK_MS)
-                if (process == null) break
+                if (kernel == null) break
                 collectTraffic(store, binary, assets)
             }
         }.apply { isDaemon = true }
@@ -381,15 +373,26 @@ class ProxyService : Service() {
             }
         }
         val configFile = File(filesDir, "config.json").apply { writeText(config) }
-        val builder = ProcessBuilder(binary.absolutePath, "run", "-c", configFile.absolutePath)
-        builder.environment()["XRAY_LOCATION_ASSET"] = assets.absolutePath
-        // the kernel takes the tun interface by descriptor, not by name: on Android the interface
-        // is the app's own, and only a process the app started can inherit it. The descriptor has
-        // already had its close-on-exec flag cleared by the caller (see FdClear).
-        if (tunFd >= 0) builder.environment()["XRAY_TUN_FD"] = tunFd.toString()
-        builder.redirectErrorStream(true)
-        val proc = builder.start()
-        process = proc
+        // the child's output goes to a file: a pipe would have to be handed back through JNI, and
+        // a file also means the journal survives the screen that shows it
+        val log = File(filesDir, "kernel.log")
+        val from = if (log.exists()) log.length() else 0L
+        val environment = System.getenv().toMutableMap().apply {
+            put("XRAY_LOCATION_ASSET", assets.absolutePath)
+            // the interface is handed over by number, and the number is the one the native starter
+            // put it at with dup2 — a number Java never chose (see FdClear)
+            if (tunFd >= 0) put("XRAY_TUN_FD", FdClear.tunFdInChild.toString())
+        }
+        val spawned = FdClear.spawn(
+            binary.absolutePath,
+            listOf("run", "-c", configFile.absolutePath),
+            environment, tunFd, log,
+        ) ?: run {
+            // an interface with nothing behind it would black-hole the phone, so it goes first
+            if (TunService.State.up) runCatching { TunService.stop(this) }
+            throw IllegalStateException("ядро не запустилось: нет нативной части или отказ exec")
+        }
+        kernel = spawned
         State.running = true
         State.startedAt = System.currentTimeMillis()
         // a session is this connection, not this service: the clock next to it starts here too,
@@ -397,16 +400,7 @@ class ProxyService : Service() {
         State.sessionUp = 0
         State.sessionDown = 0
         reader = Thread {
-            runCatching {
-                proc.inputStream.bufferedReader().forEachLine { line ->
-                    State.log(line)
-                    if (line.contains("failed", ignoreCase = true) ||
-                        line.contains("error", ignoreCase = true)
-                    ) {
-                        State.error = line.trim()
-                    }
-                }
-            }
+            tailKernelLog(spawned, from)
             // the kernel is gone: say so, unless we are the ones who replaced it
             State.running = false
             State.ready = false
@@ -425,7 +419,7 @@ class ProxyService : Service() {
         val port = Store(this).port
         Thread {
             val deadline = System.currentTimeMillis() + 15_000
-            while (System.currentTimeMillis() < deadline && process === proc) {
+            while (System.currentTimeMillis() < deadline && kernel === spawned) {
                 val answered = runCatching {
                     java.net.Socket().use { it.connect(java.net.InetSocketAddress(Config.LISTEN, port), 400) }
                     true
@@ -437,7 +431,7 @@ class ProxyService : Service() {
                 }
                 Thread.sleep(200)
             }
-            if (process === proc && !State.ready) {
+            if (kernel === spawned && !State.ready) {
                 State.error = "ядро не открыло порт $port за 15 секунд"
                 State.log("ошибка: ${State.error}")
                 // same black hole, caught in time: an interface with nothing behind it is worse
@@ -449,6 +443,47 @@ class ProxyService : Service() {
                 notify("Ядро не открыло порт $port")
             }
         }.apply { isDaemon = true; start() }
+    }
+
+    /**
+     * Follow the kernel's log file for as long as the process lives.
+     *
+     * Reading a file instead of a pipe is what lets the kernel be started by our own C: the child
+     * is forked, its stdio goes here, and nothing has to be handed back through JNI.
+     */
+    private fun tailKernelLog(spawned: FdClear.Spawned, from: Long) {
+        var offset = from
+        runCatching {
+            java.io.RandomAccessFile(spawned.log, "r").use { file ->
+                while (kernel === spawned && FdClear.alive(spawned.pid)) {
+                    val length = file.length()
+                    if (length > offset) {
+                        file.seek(offset)
+                        val size = (length - offset).coerceAtMost(64 * 1024L).toInt()
+                        val chunk = ByteArray(size)
+                        val read = file.read(chunk)
+                        if (read <= 0) {
+                            Thread.sleep(200)
+                            continue
+                        }
+                        offset += read
+                        chunk.copyOf(read).toString(Charsets.UTF_8)
+                            .lineSequence()
+                            .filter { it.isNotBlank() }
+                            .forEach { line ->
+                                State.log(line)
+                                if (line.contains("failed", ignoreCase = true) ||
+                                    line.contains("error", ignoreCase = true)
+                                ) {
+                                    State.error = line.trim()
+                                }
+                            }
+                    } else {
+                        Thread.sleep(300)
+                    }
+                }
+            }
+        }
     }
 
     private fun assetsFromApk(name: String, target: File) {
@@ -472,7 +507,7 @@ class ProxyService : Service() {
     private fun stopKernel(replacing: Boolean) {
         this.replacing = replacing
         // the kernel dies with its counters: take the last of them before it goes
-        process?.let {
+        kernel?.let {
             runCatching {
                 collectTraffic(
                     Store(this),
@@ -482,11 +517,21 @@ class ProxyService : Service() {
             }
         }
         trafficThread = null
-        process?.let { proc ->
-            runCatching { proc.destroy() }
-            runCatching { proc.waitFor() }
+        kernel?.let { spawned ->
+            // a process started by our own C has no Process object: signal it, then wait for the
+            // name to stop answering in /proc, and insist only if it does not go
+            FdClear.kill(spawned.pid)
+            val deadline = System.currentTimeMillis() + 2_000
+            while (System.currentTimeMillis() < deadline && FdClear.alive(spawned.pid)) {
+                Thread.sleep(50)
+            }
+            if (FdClear.alive(spawned.pid)) {
+                runCatching {
+                    android.system.Os.kill(spawned.pid, android.system.OsConstants.SIGKILL)
+                }
+            }
         }
-        process = null
+        kernel = null
         stopMieru()
         reader = null
         State.running = false

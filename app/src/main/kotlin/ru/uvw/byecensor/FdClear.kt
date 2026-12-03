@@ -1,37 +1,87 @@
 package ru.uvw.byecensor
 
+import android.system.Os
+import java.io.File
+
 /**
- * The one native call in this app: clear close-on-exec on a descriptor.
+ * The one native piece of this app: starting the kernel with a descriptor it must inherit.
  *
- * The tun interface belongs to the app, and the kernel that has to read it runs as a child process.
- * Java sets FD_CLOEXEC on every descriptor it hands out, so without this the child is told "use
- * descriptor 173" and finds nothing there — which is exactly the `bad file descriptor` the kernel
- * printed. Ten lines of C beat moving tun2socks into the app; if the descriptor still does not
- * survive the start, that move becomes the remaining option.
+ * The tun interface belongs to the app, and the kernel that reads it is a child process. Java's
+ * process launcher gives a child stdio and nothing else — descriptors are close-on-exec and the
+ * launcher closes them regardless (measured: the kernel answered "bad file descriptor" even after
+ * the flag was cleared). So the child is forked here, the interface descriptor is put at a fixed
+ * number with dup2, and the kernel is told that number through XRAY_TUN_FD.
+ *
+ * Sixty lines of C beat moving tun2socks into the app; if this still does not work, that move is
+ * the remaining option.
  */
 object FdClear {
+    /** A kernel started by [spawn]: its pid, and the file it writes its output to. */
+    class Spawned(val pid: Int, val log: File)
+
     @Volatile private var broken = false
+    @Volatile private var loaded = false
+
+    private const val TUN_FD_IN_CHILD = 3
 
     /**
-     * @returns true when the descriptor is known to survive the next exec. False means the caller
-     *   should not pretend the tunnel works — the kernel will fail to open it.
+     * Start [path] with [args], giving it [tunFd] as descriptor 3 when it is not negative.
+     *
+     * @returns null when the native part is missing or the child could not be started.
      */
-    fun clear(fd: Int): Boolean {
-        if (broken) return false
-        return runCatching {
-            if (!loaded) {
-                System.loadLibrary("fdpass")
-                loaded = true
+    fun spawn(
+        path: String,
+        args: List<String>,
+        environment: Map<String, String>,
+        tunFd: Int,
+        log: File,
+    ): Spawned? {
+        if (!load()) return null
+        val argv = (listOf(path) + args).toTypedArray()
+        val env = environment.map { "${it.key}=${it.value}" }.toTypedArray()
+        val pid = runCatching { spawnNative(path, argv, env, tunFd, log.absolutePath) }
+            .getOrElse {
+                broken = true
+                ProxyService.State.log("нет libfdpass.so: ядро не запустить (${it.message})")
+                return null
             }
-            clearNative(fd)
+        return if (pid > 0) Spawned(pid, log) else null
+    }
+
+    /** Is the process still there? Signal 0 asks without touching it. */
+    fun alive(pid: Int): Boolean = pid > 0 && runCatching {
+        Os.kill(pid, 0)
+        true
+    }.getOrDefault(false)
+
+    /** Stop it the way a person would: a signal, then the caller waits for the port to go. */
+    fun kill(pid: Int) {
+        if (pid <= 0) return
+        runCatching { Os.kill(pid, android.system.OsConstants.SIGTERM) }
+    }
+
+    /** The number the kernel is told to read the interface from. */
+    val tunFdInChild: Int get() = TUN_FD_IN_CHILD
+
+    private fun load(): Boolean {
+        if (broken) return false
+        if (loaded) return true
+        return runCatching {
+            System.loadLibrary("fdpass")
+            loaded = true
+            true
         }.getOrElse {
             broken = true
-            ProxyService.State.log("нет libfdpass.so: дескриптор tun не переживёт запуск ядра (${it.message})")
+            ProxyService.State.log("libfdpass.so не загрузилась: ${it.message}")
             false
         }
     }
 
-    @Volatile private var loaded = false
-
-    private external fun clearNative(fd: Int): Boolean
+    private external fun spawnNative(
+        path: String,
+        args: Array<String>,
+        environment: Array<String>,
+        tunFd: Int,
+        logPath: String,
+    ): Int
 }
