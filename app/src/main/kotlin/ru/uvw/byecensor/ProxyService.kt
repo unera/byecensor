@@ -67,6 +67,16 @@ class ProxyService : Service() {
      * reentrant, so `replaceKernel` can still call `stopKernel` and `launchKernel` inside it.
      */
     private val restartLock = Any()
+    /**
+     * Kernel work runs here, and never on the main thread.
+     *
+     * Starting the mieru client waits for its port, stopping the kernel waits for its process, and
+     * both used to happen in `onStartCommand` — that is, on the thread the screen draws with. A
+     * tap on a profile then froze the app for seconds and Android showed "приложение не отвечает".
+     */
+    private val rebuilds = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "kernel-rebuild").apply { isDaemon = true }
+    }
     /** The user-facing ports, held open across kernel restarts. */
     private val frontPorts = mutableListOf<FrontPort>()
     /** Reads the kernel's traffic counters while it runs. */
@@ -82,8 +92,10 @@ class ProxyService : Service() {
         // tile report "ядро остановилось" and stay down.
         when (intent?.action) {
             ACTION_STOP -> {
-                stopKernel(replacing = false)
-                stopSelf()
+                rebuilds.execute {
+                    stopKernel(replacing = false)
+                    stopSelf()
+                }
                 return START_NOT_STICKY
             }
             ACTION_RELOAD -> {
@@ -98,16 +110,20 @@ class ProxyService : Service() {
                 // toggles the mode that way). When there is no kernel yet there is nothing to
                 // replace — and a "replace" alone would never bind the front ports, so the
                 // kernel would listen on a port nothing is pointed at.
-                if (kernel == null) {
-                    return if (startEverything()) START_STICKY else START_NOT_STICKY
+                rebuilds.execute {
+                    if (kernel == null) {
+                        startEverything()
+                    } else {
+                        replaceKernel()
+                    }
                 }
-                synchronized(restartLock) { replaceKernel() }
                 return START_STICKY
             }
         }
         if (kernel != null) return START_STICKY
         startForeground(NOTIFICATION_ID, notification("Запускаю ядро…"))
-        return if (startEverything()) START_STICKY else START_NOT_STICKY
+        rebuilds.execute { startEverything() }
+        return START_STICKY
     }
 
     /**
@@ -195,7 +211,7 @@ class ProxyService : Service() {
                 if (System.currentTimeMillis() - lastNetworkRestart < 3_000) return
                 lastNetworkRestart = System.currentTimeMillis()
                 State.log("сеть сменилась: перезапускаю ядро")
-                synchronized(restartLock) { replaceKernel() }
+                rebuilds.execute { replaceKernel() }
             }
         }
         runCatching { manager.registerDefaultNetworkCallback(callback) }
@@ -220,7 +236,7 @@ class ProxyService : Service() {
                     if (failures >= 2 && kernel != null) {
                         State.log("ошибка: туннель не отвечает дважды (${answer?.text ?: "нет ответа"}) — перезапускаю ядро")
                         failures = 0
-                        synchronized(restartLock) { replaceKernel() }
+                        rebuilds.execute { replaceKernel() }
                     }
                 }
             }
@@ -276,7 +292,7 @@ class ProxyService : Service() {
             mieruPort = -mieruPort
             State.log("mieru: аплинк не поднялся — пересоберу ядро через 3 секунды")
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                runCatching { synchronized(restartLock) { replaceKernelLocked() } }
+                runCatching { rebuilds.execute { replaceKernel() } }
             }, 3_000)
         }
         // the tun descriptor belongs to this process, and the kernel is started by our own C so it
@@ -453,7 +469,8 @@ class ProxyService : Service() {
     }
 
     override fun onDestroy() {
-        stopKernel(replacing = false)
+        runCatching { rebuilds.execute { stopKernel(replacing = false) } }
+        runCatching { rebuilds.shutdown() }
         super.onDestroy()
     }
 

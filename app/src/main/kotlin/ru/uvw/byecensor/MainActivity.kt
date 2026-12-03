@@ -648,8 +648,19 @@ class MainActivity : AppCompatActivity() {
      */
     private fun refreshConfigs() {
         chevron.text = if (expanded) "⌄" else "›"
-        configs.removeAllViews()
         val servers = store.servers
+        val selectedNow = store.selected()
+        // The list is rebuilt only when something in it actually changed. It used to be rebuilt
+        // every second with the clock, and a tap that landed during the rebuild went to a view that
+        // was already being thrown away — which is why switching a profile sometimes needed twenty
+        // taps.
+        val key = buildString {
+            append(expanded).append('|').append(selectedNow?.id).append('|')
+            for (server in servers) append(server.id).append(server.name).append(',')
+        }
+        if (key == configsKey && configs.childCount > 0) return
+        configsKey = key
+        configs.removeAllViews()
         if (servers.isEmpty()) {
             configs.addView(Ui.line(this, "пусто: нажмите + и вставьте ссылку или подписку").apply {
                 setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -870,6 +881,8 @@ class MainActivity : AppCompatActivity() {
     private var pendingActive = false
     /** Когда в последний раз просили поднять tun — чтобы не спрашивать каждую секунду. */
     private var lastTunAttempt = 0L
+    /** Что сейчас нарисовано в списке конфигураций: по этому ключу видно, нужна ли перерисовка. */
+    private var configsKey = ""
 
     private fun pending(text: String) {
         pendingText = text
