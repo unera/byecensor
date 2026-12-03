@@ -262,6 +262,8 @@ class ProxyService : Service() {
         builder.environment()["HOME"] = filesDir.absolutePath
         builder.environment()["XDG_CACHE_HOME"] = cache.absolutePath
         builder.environment()["MIERU_CONFIG_JSON_FILE"] = configFile.absolutePath
+        // same reason as for the kernel: mieru logs in the zone it is given, and none is given
+        builder.environment()["TZ"] = java.util.TimeZone.getDefault().id
         builder.redirectErrorStream(true)
         val proc = builder.start()
         mieru = proc
@@ -379,6 +381,9 @@ class ProxyService : Service() {
         val from = if (log.exists()) log.length() else 0L
         val environment = System.getenv().toMutableMap().apply {
             put("XRAY_LOCATION_ASSET", assets.absolutePath)
+            // without TZ a child process has no zone to log in and falls back to UTC, which made
+            // the journal look like it came from another phone
+            put("TZ", java.util.TimeZone.getDefault().id)
             // the interface is handed over by number, and the number is the one the native starter
             // put it at with dup2 — a number Java never chose (see FdClear)
             if (tunFd >= 0) put("XRAY_TUN_FD", FdClear.tunFdInChild.toString())
@@ -619,10 +624,27 @@ class ProxyService : Service() {
         @Volatile var totalDown = 0L
         val lines = CopyOnWriteArrayList<String>()
 
+        /**
+         * One journal line, stamped with the phone's own clock.
+         *
+         * The kernel and the mieru client bring their own timestamps, and those were in UTC: a
+         * child process that is not given TZ has no idea what zone the phone is in, and /etc/localtime
+         * does not exist on Android. So TZ is passed to both (see startKernel and startMieru), and
+         * this app's own lines — which had no time at all — are stamped here, in local time, so that
+         * one column of the journal means one thing.
+         */
         fun log(line: String) {
-            lines.add(line)
+            val stamped = if (STAMPED.containsMatchIn(line)) line else "${now()} $line"
+            lines.add(stamped)
             while (lines.size > 200) lines.removeAt(0)
         }
+
+        private val STAMPED = Regex("""^\d{4}[-/]\d{2}[-/]\d{2}""")
+
+        private fun now(): String =
+            java.time.LocalTime.now().format(
+                java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"),
+            )
     }
 
     companion object {
