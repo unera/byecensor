@@ -208,6 +208,23 @@ data class Server(
     }
 
     /**
+     * The same server under another name.
+     *
+     * A name is not part of what makes a server ([ServerList.signature] does not look at it), so
+     * this changes only what people read — but for mieru it has to rename the profile itself too,
+     * because the profile is what the local client is handed, and its `profileName` is the name
+     * that profile carries.
+     */
+    fun renamed(name: String): Server {
+        val trimmed = name.trim()
+        if (trimmed.isBlank() || trimmed == this.name) return this
+        if (protocol != MIERU) return copy(name = trimmed)
+        val profile = runCatching { JSONObject(raw) }.getOrNull() ?: return copy(name = trimmed)
+        profile.put("profileName", trimmed)
+        return copy(name = trimmed, raw = profile.toString())
+    }
+
+    /**
      * The profile back as a `mierus://` share link, for handing to another client.
      *
      * The profile carries more than this object models — several ports, mtu, the multiplexing

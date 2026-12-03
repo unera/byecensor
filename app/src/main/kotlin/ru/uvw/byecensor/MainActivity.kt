@@ -763,6 +763,7 @@ class MainActivity : AppCompatActivity() {
             })
         }
 
+        action("Переименовать") { rename(server) }
         action("Изменить ссылку") { editLink(server) }
         if (server.protocol == Server.MIERU) {
             action("Скопировать ссылку mieru") {
@@ -806,6 +807,35 @@ class MainActivity : AppCompatActivity() {
         }
         action("Забыть") { confirmForget(server) }
         dialog.show()
+    }
+
+    /**
+     * Rename a server without touching anything else about it.
+     *
+     * A name is a label, not an address: the id stays, the list keeps its order, and the kernel
+     * does not need to be restarted over it.
+     */
+    private fun rename(server: Server) {
+        val input = EditText(this).apply {
+            setText(server.title())
+            setTextColor(Color.WHITE)
+            setSelection(text.length)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Имя сервера")
+            .setView(input)
+            .setPositiveButton("Сохранить") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isBlank()) {
+                    result.text = "имя не может быть пустым"
+                } else {
+                    store.replace(server, server.renamed(name))
+                    result.text = "переименовано: $name"
+                    refresh()
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     /** The share link of a saved server, editable in place: see [LinkEditor]. */

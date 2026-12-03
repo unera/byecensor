@@ -14,6 +14,7 @@ import android.os.IBinder
 import org.json.JSONArray
 import org.json.JSONObject
 import ru.uvw.byecensor.logic.Config
+import ru.uvw.byecensor.logic.Mieru
 import ru.uvw.byecensor.logic.Probe
 import ru.uvw.byecensor.logic.Server
 import ru.uvw.byecensor.logic.Traffic
@@ -304,13 +305,9 @@ class ProxyService : Service() {
         val profile = runCatching { JSONObject(server.mieruProfile()) }.getOrElse {
             throw IllegalStateException("профиль mieru не разобрался: ${it.message}")
         }
-        if (profile.optString("profileName").isBlank()) profile.put("profileName", "default")
-        return JSONObject()
-            .put("profiles", JSONArray().put(profile))
-            .put("activeProfile", profile.optString("profileName"))
-            .put("rpcPort", rpcPort)
-            .put("socks5Port", socksPort)
-            .put("loggingLevel", "INFO")
+        // the rules live in logic/Mieru: a hostname in ipAddress is the mistake everybody makes by
+        // hand, and the client refuses to start over it
+        return Mieru.clientConfig(profile, socksPort, rpcPort)
     }
 
     private fun stopMieru() {

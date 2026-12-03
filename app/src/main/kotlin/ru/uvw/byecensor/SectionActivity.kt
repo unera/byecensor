@@ -623,6 +623,7 @@ class SectionActivity : AppCompatActivity() {
         val active = store.selected()?.id == server.id
         val labels = buildList {
             if (!active) add("Сделать активным")
+            add("Переименовать")
             add("Изменить ссылку")
             if (server.protocol == Server.MIERU) add("Скопировать ссылку mieru")
             add("Забыть")
@@ -634,6 +635,14 @@ class SectionActivity : AppCompatActivity() {
                     "Сделать активным" -> {
                         store.select(server)
                         render()
+                    }
+                    "Переименовать" -> edit("Имя сервера", server.title()) { value ->
+                        if (value.isBlank()) {
+                            toast("имя не может быть пустым")
+                        } else {
+                            store.replace(server, server.renamed(value))
+                            render()
+                        }
                     }
                     "Изменить ссылку" -> LinkEditor.show(this, store, server, onSaved = { render() })
                     "Скопировать ссылку mieru" -> {
