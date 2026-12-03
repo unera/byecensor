@@ -48,6 +48,38 @@ object Mieru {
             .put("loggingLevel", "INFO")
     }
 
+    /**
+     * The profile with a hostname resolved by the caller, for the client that cannot resolve it.
+     *
+     * The mieru client is a Go program started as a child of this app. On Android a Go binary
+     * without cgo looks for DNS in /etc/resolv.conf, which is not how Android resolves names — the
+     * names live in netd, per network. Result: a profile with `domainName` starts, then cannot
+     * reach its server, while the same profile with an `ipAddress` works. Xray gets away with
+     * names because it resolves them through its own machinery; mieru has no such luxury.
+     *
+     * So the name is resolved here, by the app, with Android's own resolver — and the profile that
+     * goes to the client carries the address. The stored profile keeps the name: it is what the
+     * person wrote, and it is what will be resolved again at the next start, so a server that moves
+     * to another address is followed without editing anything.
+     *
+     * @param resolve a resolver: name in, one address out (null when it did not resolve). Passed in
+     *   so the rule is testable without a network.
+     */
+    fun withResolvedAddress(profile: JSONObject, resolve: (String) -> String?): JSONObject {
+        val copy = runCatching { JSONObject(profile.toString()) }.getOrDefault(profile)
+        val servers = copy.optJSONArray("servers") ?: return copy
+        for (index in 0 until servers.length()) {
+            val server = servers.optJSONObject(index) ?: continue
+            val address = server.optString("ipAddress")
+            val domain = server.optString("domainName")
+            if (address.isNotBlank() || domain.isBlank()) continue
+            val resolved = resolve(domain) ?: continue
+            server.put("ipAddress", resolved)
+            server.remove("domainName")
+        }
+        return copy
+    }
+
     /** An IPv4 dotted quad or something with colons that looks like IPv6 — no name resolution here. */
     private fun isIpLiteral(value: String): Boolean =
         value.matches(Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")) ||

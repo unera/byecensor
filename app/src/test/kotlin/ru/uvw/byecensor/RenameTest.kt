@@ -80,6 +80,32 @@ class RenameTest {
     }
 
     @Test
+    fun `a name is resolved here and the client gets the address`() {
+        val profile = JSONObject(profile).apply {
+            getJSONArray("servers").getJSONObject(0).remove("ipAddress")
+            getJSONArray("servers").getJSONObject(0).put("domainName", "x.uvw.ru")
+        }
+        val resolved = Mieru.withResolvedAddress(profile) { name ->
+            if (name == "x.uvw.ru") "82.147.89.168" else null
+        }
+        val server = resolved.getJSONArray("servers").getJSONObject(0)
+        assertEquals("82.147.89.168", server.getString("ipAddress"))
+        assertEquals("", server.optString("domainName"))
+    }
+
+    @Test
+    fun `a name that does not resolve is left as it was`() {
+        val profile = JSONObject(profile).apply {
+            getJSONArray("servers").getJSONObject(0).remove("ipAddress")
+            getJSONArray("servers").getJSONObject(0).put("domainName", "нет-такого.uvw.ru")
+        }
+        val server = Mieru.withResolvedAddress(profile) { null }
+            .getJSONArray("servers").getJSONObject(0)
+        assertEquals("", server.optString("ipAddress"))
+        assertEquals("нет-такого.uvw.ru", server.getString("domainName"))
+    }
+
+    @Test
     fun `the client config carries our ports and the profile name`() {
         val config = Mieru.clientConfig(JSONObject(profile), socksPort = 2099, rpcPort = 2100)
         assertEquals(2099, config.getInt("socks5Port"))

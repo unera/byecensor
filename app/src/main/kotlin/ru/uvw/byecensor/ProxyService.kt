@@ -325,9 +325,22 @@ class ProxyService : Service() {
         val profile = runCatching { JSONObject(server.mieruProfile()) }.getOrElse {
             throw IllegalStateException("профиль mieru не разобрался: ${it.message}")
         }
-        // the rules live in logic/Mieru: a hostname in ipAddress is the mistake everybody makes by
-        // hand, and the client refuses to start over it
-        return Mieru.clientConfig(profile, socksPort, rpcPort)
+        // The client cannot resolve names on Android (a Go child has no working resolver here), so
+        // the name is resolved by us and the address is what the client is given. The stored
+        // profile keeps the name, so a moved server is followed at the next start.
+        val resolved = Mieru.withResolvedAddress(profile) { name ->
+            val address = runCatching {
+                java.net.InetAddress.getAllByName(name)
+                    .sortedBy { it is java.net.Inet6Address }
+                    .firstOrNull()
+                    ?.hostAddress
+            }.getOrNull()
+            State.log(
+                if (address != null) "mieru: $name → $address" else "ошибка: mieru не смог разрешить $name",
+            )
+            address
+        }
+        return Mieru.clientConfig(resolved, socksPort, rpcPort)
     }
 
     private fun stopMieru() {
