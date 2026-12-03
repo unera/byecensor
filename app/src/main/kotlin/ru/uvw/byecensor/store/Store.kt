@@ -151,9 +151,11 @@ class Store(context: Context) {
             unique.add(server)
         }
         servers = unique
+        // read back through the same getter the screens use: if the write and the read disagree,
+        // the journal says so instead of two people guessing at a list on a phone
+        val stored = servers.joinToString(", ") { "${it.title()} [${it.id.take(24)}]" }
         ProxyService.State.log(
-            "правка: было «${old.title()}», стало «${edited.title()}», " +
-                "в списке: " + unique.joinToString(", ") { it.title() },
+            "правка: было «${old.title()}», стало «${edited.title()}»; в хранилище: $stored",
         )
         if (selected == old.id || selected == null) {
             prefs.edit().putString("selected", edited.id).apply()

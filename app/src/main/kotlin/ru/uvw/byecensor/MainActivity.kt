@@ -656,6 +656,11 @@ class MainActivity : AppCompatActivity() {
         }
         val selected = store.selected()
         val visible = if (expanded) servers else listOfNotNull(selected ?: servers.first())
+        val drawn = servers.joinToString(", ") { it.title() }
+        if (drawn != lastDrawnServers) {
+            lastDrawnServers = drawn
+            ProxyService.State.log("главный экран, конфигурации: $drawn")
+        }
         for (server in visible) {
             configs.addView(configRow(server, server.id == selected?.id))
         }
@@ -829,6 +834,8 @@ class MainActivity : AppCompatActivity() {
     private var pendingActive = false
     /** Когда в последний раз просили поднять tun — чтобы не спрашивать каждую секунду. */
     private var lastTunAttempt = 0L
+    /** Что было нарисовано в списке конфигураций: пишем в журнал только изменения. */
+    private var lastDrawnServers = ""
 
     private fun pending(text: String) {
         pendingText = text

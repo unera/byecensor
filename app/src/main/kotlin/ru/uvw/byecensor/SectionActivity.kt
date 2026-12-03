@@ -585,6 +585,7 @@ class SectionActivity : AppCompatActivity() {
             return
         }
         val selected = store.selected()
+        ProxyService.State.log("экран серверов: " + servers.joinToString(", ") { it.title() })
         for (server in servers) {
             val card = Ui.card(this)
             card.addView(Ui.title(this, (if (server.id == selected?.id) "● " else "○ ") + server.title()))
