@@ -265,9 +265,20 @@ class ProxyService : Service() {
         val server = store.selected()
         val viaServer = store.viaServer && server != null
         // the mieru client comes up first: the kernel's outbound is pointed at the door it opens
-        val mieruPort = if (viaServer && server != null && server.protocol == Server.MIERU) {
+        var mieruPort = if (viaServer && server != null && server.protocol == Server.MIERU) {
             startMieru(server)
         } else 0
+        // A client that did not open its door (usually because the name did not resolve in the
+        // second the network was being rebuilt) leaves the kernel with a dead uplink and the person
+        // with "connection closed". One automatic rebuild a moment later turns that into a working
+        // tunnel instead of a manual toggle.
+        if (mieruPort < 0) {
+            mieruPort = -mieruPort
+            State.log("mieru: аплинк не поднялся — пересоберу ядро через 3 секунды")
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                runCatching { synchronized(restartLock) { replaceKernelLocked() } }
+            }, 3_000)
+        }
         // the tun descriptor belongs to this process, and the kernel is started by our own C so it
         // can inherit it: Java's launcher hands a child nothing but stdio (measured)
         val tunFd = if (store.tunMode) TunService.State.fd else -1
@@ -351,7 +362,7 @@ class ProxyService : Service() {
                     "(процесс ${if (proc.isAlive) "жив" else "умер"})",
             )
         }
-        return socksPort
+        return if (open) socksPort else -socksPort
     }
 
     /** The JSON the mieru client reads: the pasted profile, plus the doors xray and we use. */
