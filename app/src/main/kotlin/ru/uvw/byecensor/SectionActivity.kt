@@ -333,37 +333,6 @@ class SectionActivity : AppCompatActivity() {
                 saved()
             }
         })
-        // The journal's own door: a tool on this phone asks it for the log over loopback. Off by
-        // giving it port 0; without the right token the door answers "forbidden" and nothing else.
-        root.addView(Ui.title(this, "Доступ к журналу").apply {
-            setPadding(dp(24), dp(18), dp(24), dp(4))
-        })
-        root.addView(valueRow("Порт журнала", store.journalPort.toString()) { value ->
-            val port = value.toIntOrNull()
-            if (port == null || (port != 0 && port !in 1024..65535)) {
-                toast("0 — выключить, иначе порт от 1024 до 65535")
-            } else {
-                store.journalPort = port
-                restartJournal()
-                saved()
-            }
-        })
-        root.addView(valueRow("Токен журнала", store.journalToken) { value ->
-            if (value.length < 8) {
-                toast("токен короче 8 символов — такой подберут")
-            } else {
-                store.journalToken = value
-                restartJournal()
-                saved()
-            }
-        })
-        root.addView(Ui.line(this,
-            "Журнал доступен только с этого телефона: http://127.0.0.1:${store.journalPort}/" +
-                "journal?token=<токен>. 0 в порту закрывает дверь совсем. Токен — то, что " +
-                "отличает инструмент от любого другого приложения на телефоне").apply {
-            setPadding(dp(28), dp(2), dp(28), dp(6))
-        })
-
         root.addView(Ui.line(this,
             "WhatsApp умеет ходить через собственный прокси-сервер. Впиши порт чата и порт медиа " +
                 "(0 — выключено), а в самом WhatsApp укажи хост 127.0.0.1 и эти порты: " +
@@ -454,6 +423,37 @@ class SectionActivity : AppCompatActivity() {
         })
         root.addView(Ui.line(this, "Эти значения вводятся в приложении, которое будет ходить через прокси").apply {
             setPadding(dp(28), dp(10), dp(28), 0)
+        })
+
+        // The journal's own door: a tool on this phone asks it for the log over loopback. Off by
+        // giving it port 0; without the right token the door answers "forbidden" and nothing else.
+        root.addView(Ui.title(this, "Доступ к журналу").apply {
+            setPadding(dp(24), dp(18), dp(24), dp(4))
+        })
+        root.addView(valueRow("Порт журнала", store.journalPort.toString()) { value ->
+            val port = value.toIntOrNull()
+            if (port == null || (port != 0 && port !in 1024..65535)) {
+                toast("0 — выключить, иначе порт от 1024 до 65535")
+            } else {
+                store.journalPort = port
+                restartJournal()
+                saved()
+            }
+        })
+        root.addView(valueRow("Токен журнала", store.journalToken) { value ->
+            if (value.length < 8) {
+                toast("токен короче 8 символов — такой подберут")
+            } else {
+                store.journalToken = value
+                restartJournal()
+                saved()
+            }
+        })
+        root.addView(Ui.line(this,
+            "Журнал доступен только с этого телефона: http://127.0.0.1:${store.journalPort}/" +
+                "journal?token=<токен>. 0 в порту закрывает дверь совсем. Токен — то, что " +
+                "отличает инструмент от любого другого приложения на телефоне").apply {
+            setPadding(dp(28), dp(2), dp(28), dp(6))
         })
     }
 
