@@ -341,11 +341,31 @@ class ProxyService : Service() {
         val profile = runCatching { JSONObject(server.mieruProfile()) }.getOrElse {
             throw IllegalStateException("профиль mieru не разобрался: ${it.message}")
         }
-        // The client resolves its own server name, and does it well — measured twice: a profile
-        // with a domain works while the app's own resolver, called at the same moment, does not.
-        // The app used to resolve the name "to help" and only added a failure mode; all it does now
-        // is fix the ipAddress/domainName mix-up (see logic/Mieru).
-        return Mieru.clientConfig(profile, socksPort, rpcPort)
+        // The client is a Go binary started as a child: on Android it has no working resolver
+        // (names live in netd, not in /etc/resolv.conf), so a profile with a domain connects to
+        // nothing while the same profile with an address works. Measured by the person using it,
+        // repeatedly. So the name is resolved by us, with Android's resolver, and the client gets
+        // the address. Retries are there because this runs right after a network change, when the
+        // resolver has no answer yet; if it never answers, the profile goes as it was and the
+        // client tries on its own.
+        val resolved = Mieru.withResolvedAddress(profile) { name ->
+            var address: String? = null
+            repeat(4) { attempt ->
+                address = runCatching {
+                    java.net.InetAddress.getAllByName(name)
+                        .sortedBy { it is java.net.Inet6Address }
+                        .firstOrNull()
+                        ?.hostAddress
+                }.getOrNull()
+                if (address == null && attempt < 3) Thread.sleep(500)
+            }
+            State.log(
+                if (address != null) "mieru: $name → $address"
+                else "mieru: $name не разрешился, отдаю профиль как есть",
+            )
+            address
+        }
+        return Mieru.clientConfig(resolved, socksPort, rpcPort)
     }
 
     private fun stopMieru() {
