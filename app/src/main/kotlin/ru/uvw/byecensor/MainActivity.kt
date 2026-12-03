@@ -46,9 +46,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var result: TextView
     private lateinit var configs: LinearLayout
     private lateinit var probes: LinearLayout
-    private lateinit var uplinkSquare: ImageView
-    private lateinit var proxySquare: ImageView
-    private lateinit var speedSquare: ImageView
+    /** Одна кнопка тестов: три проверки умещаются в её меню. */
+    private lateinit var probeMark: ImageView
     private lateinit var chevron: TextView
     /** Слева от кнопки — эта сессия, справа — всего с последнего сброса. */
     private var sessionTraffic: TrafficColumn? = null
@@ -324,7 +323,8 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(clock)
 
-        // тесты — на строку ниже, мельче, с подписью под каждым
+        // тесты — на строку ниже, мельче. Слева режим tun, справа одна кнопка: три проверки
+        // спрашивают редко и по одной, а места три квадрата занимали на полстроки
         probes = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -333,22 +333,11 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             )
-            val uplink = probeColumn("тест", R.drawable.ic_uplink, "проверить сервер") { testUplink() }
-            uplinkSquare = uplink.first
-            addView(uplink.second)
+            addView(tunMode())
             addView(View(this@MainActivity).apply {
                 layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
             })
-            val proxy = probeColumn("тест", R.drawable.ic_proxy, "проверить прокси") { testProxy() }
-            proxySquare = proxy.first
-            addView(proxy.second)
-
-            addView(View(this@MainActivity).apply {
-                layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
-            })
-            val speed = probeColumn("тест", R.drawable.ic_speed, "скорость") { testSpeed() }
-            speedSquare = speed.first
-            addView(speed.second)
+            addView(probeColumn())
         }
         root.addView(probes)
 
@@ -710,7 +699,7 @@ class MainActivity : AppCompatActivity() {
             Thread {
                 val answer = Probe.server(server)
                 runOnUiThread {
-                    showResult(answer, uplinkSquare)
+                    showResult(answer)
                     answer.text.substringAfter("отвечает,").trim().substringBefore(" мс")
                         .toIntOrNull()?.let { latency[server.id] = it; refreshConfigs() }
                 }
@@ -722,7 +711,7 @@ class MainActivity : AppCompatActivity() {
                 setProbesBusy(true)
                 Thread {
                     val answer = Probe.socksHttps(store.port, store.user, store.password)
-                    runOnUiThread { showResult(answer, proxySquare) }
+                    runOnUiThread { showResult(answer) }
                 }.apply { isDaemon = true }.start()
             }
         } else if (!active) {
@@ -837,13 +826,13 @@ class MainActivity : AppCompatActivity() {
         Thread {
             val answer = Probe.speed(store.speedUrl, store.port, store.user, store.password)
             runOnUiThread {
-                showResult(answer, speedSquare)
-                speedSquare.setImageResource(R.drawable.ic_speed)
+                showResult(answer)
+                probeMark.setImageResource(R.drawable.ic_proxy)
             }
         }.apply { isDaemon = true }.start()
     }
 
-    private fun showResult(answer: Probe.Result, square: ImageView?) {
+    private fun showResult(answer: Probe.Result) {
         pendingTicker.removeCallbacks(tick)
         // тест только что прогнал трафик: счётчики надо забрать у ядра, не дожидаясь тика
         ProxyService.pollTraffic(this)
@@ -852,10 +841,10 @@ class MainActivity : AppCompatActivity() {
         result.setTextColor(
             if (answer.ok) Color.parseColor("#7bd88f") else Color.parseColor("#e0574f"),
         )
-        square?.background = rounded(
+        probeMark.background = rounded(
             if (answer.ok) Color.parseColor("#14301f") else Color.parseColor("#3a1a18"), 16f,
         )
-        square?.setColorFilter(
+        probeMark.setColorFilter(
             if (answer.ok) Color.parseColor("#7bd88f") else Color.parseColor("#e0574f"),
             android.graphics.PorterDuff.Mode.SRC_IN,
         )
@@ -873,7 +862,7 @@ class MainActivity : AppCompatActivity() {
         Thread {
             val answer = Probe.server(server)
             runOnUiThread {
-                showResult(answer, uplinkSquare)
+                showResult(answer)
                 answer.text.substringAfter("отвечает,").trim().substringBefore(" мс")
                     .toIntOrNull()?.let { latency[server.id] = it; refreshConfigs() }
             }
@@ -916,7 +905,7 @@ class MainActivity : AppCompatActivity() {
         // outlast it. The watchdog is what guarantees the screen always ends with an answer.
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
             if (finishProbeRun(run)) {
-                showResult(Probe.Result(false, "проверка не уложилась: " + Probe.stage.ifBlank { "неизвестный шаг" }), proxySquare)
+                showResult(Probe.Result(false, "проверка не уложилась: " + Probe.stage.ifBlank { "неизвестный шаг" }))
             }
         }, 20_000)
         Thread {
@@ -927,7 +916,7 @@ class MainActivity : AppCompatActivity() {
                 Probe.Result(false, "проверка сорвалась: " + (error.message ?: error.javaClass.simpleName))
             }
             runOnUiThread {
-                if (finishProbeRun(run)) showResult(answer, proxySquare)
+                if (finishProbeRun(run)) showResult(answer)
             }
         }.apply { isDaemon = true }.start()
 
@@ -940,63 +929,88 @@ class MainActivity : AppCompatActivity() {
                 "проверка входов WhatsApp сорвалась: " + (error.message ?: error.javaClass.simpleName)
             }
             if (failures.isNotEmpty()) {
-                runOnUiThread { if (run == probeRun) showResult(Probe.Result(false, failures), proxySquare) }
+                runOnUiThread { if (run == probeRun) showResult(Probe.Result(false, failures)) }
             }
         }.apply { isDaemon = true }.start()
     }
 
     /**
-     * A probe with its word: the square from [probeSquare] and "тест" underneath, half the size
-     * of the status pill's text.
+     * The single test button, with its word underneath.
+     *
+     * The three checks it opens are the same three as before; folding them into a menu is what
+     * freed the row for the tun switch. The square still takes the colour of the last verdict, so
+     * "it worked" and "it did not" are readable without opening anything.
      */
-    private fun probeColumn(
-        caption: String,
-        icon: Int,
-        label: String,
-        onClick: () -> Unit,
-    ): Pair<ImageView, LinearLayout> {
-        val square = probeSquare(icon, label, onClick)
-        val column = LinearLayout(this).apply {
+    private fun probeColumn(): LinearLayout {
+        probeMark = ImageView(this).apply {
+            setImageResource(R.drawable.ic_proxy)
+            contentDescription = "тесты"
+            isClickable = true
+            background = rounded(Color.parseColor("#161616"), 14f)
+            setPadding(dp(11), dp(11), dp(11), dp(11))
+            setOnClickListener { probeMenu() }
+            layoutParams = LinearLayout.LayoutParams(dp(54), dp(54))
+        }
+        return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            addView(square)
+            addView(probeMark)
             addView(TextView(this@MainActivity).apply {
-                text = caption
+                text = "тест"
                 textSize = 8f
                 setTextColor(Color.parseColor("#8b8b8b"))
                 gravity = Gravity.CENTER
                 setPadding(0, dp(3), 0, 0)
             })
         }
-        return square to column
+    }
+
+    /** The three tests in one menu: which one is wanted is the operator's question, not ours. */
+    private fun probeMenu() {
+        val items = arrayOf("проверить сервер", "проверить прокси", "скорость")
+        AlertDialog.Builder(this)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> testUplink()
+                    1 -> testProxy()
+                    else -> testSpeed()
+                }
+            }
+            .show()
     }
 
     /**
-     * A probe: a square a fifth smaller than before, with a word under it.
+     * The tun switch, on the left of the test button where the two extra squares used to sit.
      *
-     * The glyph alone was a guess; "тест" under it is the smallest thing that turns a guess into
-     * a label without turning the button into a paragraph.
+     * A checkbox and not a button, because it is a state that outlives the screen: it is read back
+     * from the store on every open. The tunnel it will drive is a `VpnService`, which this app
+     * deliberately does not have yet — so switching it on says so plainly instead of pretending
+     * that traffic moved.
      */
-    private fun probeSquare(icon: Int, label: String, onClick: () -> Unit): ImageView =
-        ImageView(this).apply {
-            setImageResource(icon)
-            contentDescription = label
-            isClickable = true
-            background = rounded(Color.parseColor("#161616"), 14f)
-            setPadding(dp(11), dp(11), dp(11), dp(11))
-            setOnClickListener { onClick() }
-            layoutParams = LinearLayout.LayoutParams(dp(54), dp(54))
-        }
-
-    /** While a probe runs, neither asks again: a second tap would race the first answer. */
-    private fun setProbesBusy(busy: Boolean) {
-        for (square in listOfNullable(uplinkSquare, proxySquare, speedSquare)) {
-            square?.isEnabled = !busy
-            square?.alpha = if (busy) 0.4f else 1f
+    private fun tunMode(): android.widget.CheckBox = android.widget.CheckBox(this).apply {
+        text = "режим tun"
+        textSize = 13f
+        setTextColor(Color.parseColor("#c9c9c9"))
+        buttonTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#4f8fe0"))
+        // set before the listener: restoring the stored value is not a person's decision
+        isChecked = store.tunMode
+        setPadding(0, 0, dp(8), 0)
+        setOnCheckedChangeListener { _, checked ->
+            store.tunMode = checked
+            result.text = if (checked) {
+                "режим tun включён: сам туннель появится следующим шагом"
+            } else {
+                "режим tun выключен"
+            }
+            result.setTextColor(Color.parseColor("#c9c9c9"))
         }
     }
 
-    private fun listOfNullable(vararg squares: ImageView?) = squares.filterNotNull()
+    /** While a probe runs, neither asks again: a second tap would race the first answer. */
+    private fun setProbesBusy(busy: Boolean) {
+        probeMark.isEnabled = !busy
+        probeMark.alpha = if (busy) 0.4f else 1f
+    }
 
     private fun menu() {
         val items = arrayOf("Вставить ссылку из буфера", "Проверить прокси", "Настройки")
@@ -1066,6 +1080,15 @@ class MainActivity : AppCompatActivity() {
             refresh()
             return
         }
+        // a mieru profile arrives as JSON and not as a link: that is the form its client reads,
+        // and the one its own export writes
+        val imported = Server.parseJson(text)
+        if (imported.isNotEmpty()) {
+            val added = store.add(imported)
+            result.text = if (added == 0) "такой профиль уже есть" else "добавлено профилей: $added"
+            refresh()
+            return
+        }
         if (text.startsWith("http://") || text.startsWith("https://")) {
             store.subscription = text.trim()
             result.text = "тяну подписку…"
@@ -1087,7 +1110,7 @@ class MainActivity : AppCompatActivity() {
             }.apply { isDaemon = true }.start()
             return
         }
-        result.text = "в буфере не ссылка: нужна vless://… или адрес подписки"
+        result.text = "в буфере не ссылка и не профиль: нужна vless://…, JSON mieru или адрес подписки"
     }
 
     private fun copy(name: String, value: String) {

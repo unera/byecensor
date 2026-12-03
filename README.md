@@ -22,9 +22,15 @@ setting of their own at all, and saying otherwise would waste an hour of somebod
   a password;
 - imports servers from `vless://`, `vmess://`, `trojan://` and `ss://` links, or from a subscription
   URL (plain list or base64); transports TCP, WebSocket, gRPC and HTTP/2, with TLS or REALITY;
+- imports a **mieru** profile as JSON — the form `mieru export config` writes — and runs the mieru
+  client as a second process, with xray pointed at its local SOCKS door: the routing, the domain
+  lists and the counters stay exactly where they were;
 - two domain lists decide the route: "direct" (always bypass the server) and "always through the
   server" (wins over the first one, so `ru` direct plus `2ip.ru` proxied works as written);
 - a quick settings tile switches between "through the server" and "direct";
+- the three checks — server, proxy, speed — live in one button's menu, next to a "tun mode" switch
+  that is stored but does nothing yet: the tunnel it will drive is a `VpnService`, and this app
+  deliberately has none so far;
 - counts the traffic it carries: this session on the left of the button, everything since the last
   reset on the right (long tap on the right number resets it);
 - the proxy is up whenever the app is; the button chooses where traffic goes, not whether the
@@ -36,6 +42,12 @@ The kernel binary is packaged as `lib/arm64-v8a/libxray.so`. That is not a trick
 since Android 10 an app may not execute a file from its own data directory, and the native library
 directory is the only place it may run from. `scripts/fetch-core.sh` downloads it before a build;
 the binary is not committed.
+
+The mieru client is packaged the same way, as `lib/arm64-v8a/libmieru.so`, and fetched by
+`scripts/fetch-mieru.sh` from mieru's own Android release. It is not a library either: the service
+starts it as a process with `MIERU_CONFIG_JSON_FILE` and `HOME` pointing into the app's files, and
+the profile that came from the paste is handed over whole — multiplexing level, handshake mode and
+traffic pattern included, none of which this app models as fields.
 
 The kernel is started by a foreground service and reads a config generated on the fly. Readiness is
 "the port answers", not "a line appeared in the log" — with `loglevel: warning` the kernel never
@@ -71,6 +83,7 @@ architecture, and carrying the others would double the download for nobody.
 
 ```sh
 ./scripts/fetch-core.sh          # Xray kernel + geoip/geosite, checksum verified
+./scripts/fetch-mieru.sh         # mieru client for android-arm64, checksum verified
 ./gradlew assembleDebug          # needs an Android SDK
 ```
 
@@ -89,8 +102,8 @@ Before anything is published, the built file is checked:
 ./scripts/check-apk.sh app/build/outputs/apk/release/app-release.apk
 ```
 
-It fails when the APK has no `lib/arm64-v8a/libxray.so`, no `geoip.dat`/`geosite.dat`, is suspiciously
-small or is unsigned. This exists because 0.8.4 was released built without `fetch-core.sh`: the APK was
+It fails when the APK has no `lib/arm64-v8a/libxray.so`, no `lib/arm64-v8a/libmieru.so`, no
+`geoip.dat`/`geosite.dat`, is suspiciously small or is unsigned. This exists because 0.8.4 was released built without `fetch-core.sh`: the APK was
 6.3 MB instead of 22, and the app answered "no kernel" on the phone.
 
 CI builds a debug APK, runs the unit tests and runs the same check on every push to `main` or `master`

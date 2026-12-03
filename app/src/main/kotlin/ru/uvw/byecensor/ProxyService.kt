@@ -11,8 +11,11 @@ import android.net.ConnectivityManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.IBinder
+import org.json.JSONArray
+import org.json.JSONObject
 import ru.uvw.byecensor.logic.Config
 import ru.uvw.byecensor.logic.Probe
+import ru.uvw.byecensor.logic.Server
 import ru.uvw.byecensor.logic.Traffic
 import ru.uvw.byecensor.store.Store
 import java.io.File
@@ -28,9 +31,16 @@ import java.util.concurrent.CopyOnWriteArrayList
  * The kernel binary ships as `libxray.so` in the APK's native libraries: since Android 10 an app
  * may not execute a file from its own data directory, and the native library directory is the one
  * place it may.
+ *
+ * A mieru profile adds a second process next to the kernel — `libmieru.so`, packaged and started
+ * the same way. It speaks a protocol xray has no outbound for, so it opens a SOCKS door on loopback
+ * and xray's own uplink is pointed at it: routing, domain lists and the traffic counters stay
+ * exactly where they were.
  */
 class ProxyService : Service() {
     private var process: Process? = null
+    /** The mieru client, while a mieru profile is the chosen uplink. */
+    private var mieru: Process? = null
     /**
      * Kept while the kernel runs.
      *
@@ -194,17 +204,85 @@ class ProxyService : Service() {
         val store = Store(this)
         val server = store.selected()
         val viaServer = store.viaServer && server != null
+        // the mieru client comes up first: the kernel's outbound is pointed at the door it opens
+        val mieruPort = if (viaServer && server != null && server.protocol == Server.MIERU) {
+            startMieru(server)
+        } else 0
         val (certFile, keyFile) = waCertificate()
         val config = Config.build(
             server, FrontPort.kernelPort(store.port), store.user, store.password,
             store.directDomains, store.proxyDomains, viaServer,
             if (store.httpPort > 0) FrontPort.kernelPort(store.httpPort) else 0,
             store.waChatPort, store.waMediaPort, certFile, keyFile, store.muxEnabled,
-            Traffic.API_PORT,
+            Traffic.API_PORT, mieruPort,
         )
         State.totalUp = store.trafficUp
         State.totalDown = store.trafficDown
         startKernel(config.toString())
+    }
+
+    /**
+     * Start the mieru client and return the SOCKS port it serves on loopback.
+     *
+     * The client is a process, not a library: it ships as `libmieru.so` for the same reason the
+     * kernel does, and it is happy to be a plain child of this service. Its configuration is the
+     * profile the person pasted, with the two loopback ports replaced by ours — a profile that
+     * came out of `mieru export config` carries doors of its own, and xray is pointed at this one.
+     */
+    private fun startMieru(server: Server): Int {
+        val binary = File(applicationInfo.nativeLibraryDir, "libmieru.so")
+        require(binary.exists()) { "в приложении нет клиента mieru (libmieru.so)" }
+        stopMieru()
+        val (socksPort, rpcPort) = mieruPorts(Store(this).port)
+        val cache = File(filesDir, "mieru-cache").apply { mkdirs() }
+        val configFile = File(filesDir, "mieru.json")
+            .apply { writeText(mieruConfig(server, socksPort, rpcPort).toString()) }
+        val builder = ProcessBuilder(binary.absolutePath, "run")
+        // mieru has no default paths on Android: without HOME it cannot even open its log file,
+        // and the profile has to be handed over by path, not by a subcommand
+        builder.environment()["HOME"] = filesDir.absolutePath
+        builder.environment()["XDG_CACHE_HOME"] = cache.absolutePath
+        builder.environment()["MIERU_CONFIG_JSON_FILE"] = configFile.absolutePath
+        builder.redirectErrorStream(true)
+        val proc = builder.start()
+        mieru = proc
+        Thread {
+            runCatching {
+                proc.inputStream.bufferedReader().forEachLine { line ->
+                    State.log("mieru: $line")
+                    if (line.contains("FATAL", ignoreCase = true) ||
+                        line.contains("failed", ignoreCase = true)
+                    ) {
+                        State.error = line.trim()
+                    }
+                }
+            }
+            if (mieru === proc) mieru = null
+            if (!replacing) State.log("mieru: клиент остановился")
+        }.apply { isDaemon = true; start() }
+        return socksPort
+    }
+
+    /** The JSON the mieru client reads: the pasted profile, plus the doors xray and we use. */
+    private fun mieruConfig(server: Server, socksPort: Int, rpcPort: Int): JSONObject {
+        val profile = runCatching { JSONObject(server.mieruProfile()) }.getOrElse {
+            throw IllegalStateException("профиль mieru не разобрался: ${it.message}")
+        }
+        if (profile.optString("profileName").isBlank()) profile.put("profileName", "default")
+        return JSONObject()
+            .put("profiles", JSONArray().put(profile))
+            .put("activeProfile", profile.optString("profileName"))
+            .put("rpcPort", rpcPort)
+            .put("socks5Port", socksPort)
+            .put("loggingLevel", "INFO")
+    }
+
+    private fun stopMieru() {
+        mieru?.let { proc ->
+            runCatching { proc.destroy() }
+            runCatching { proc.waitFor() }
+        }
+        mieru = null
     }
 
     /**
@@ -365,6 +443,7 @@ class ProxyService : Service() {
             runCatching { proc.waitFor() }
         }
         process = null
+        stopMieru()
         reader = null
         State.running = false
         State.ready = false
@@ -501,6 +580,27 @@ class ProxyService : Service() {
         private const val NOTIFICATION_ID = 4101
         const val ACTION_STOP = "ru.uvw.byecensor.STOP"
         const val ACTION_RELOAD = "ru.uvw.byecensor.RELOAD"
+
+        /**
+         * The two loopback ports the mieru client needs, tucked next to the kernel's own.
+         *
+         * Both are internal: the SOCKS door is for xray only, the RPC one is one more thing mieru
+         * insists on having. The shift keeps them clear of the user-facing port and of the kernel's
+         * port, which sits a thousand above it, and reverses near the top of the range.
+         */
+        fun mieruPorts(userPort: Int): Pair<Int, Int> {
+            val socks = shiftPort(userPort, 200)
+            return socks to shiftPort(socks, 1)
+        }
+
+        private fun shiftPort(base: Int, shift: Int): Int {
+            val value = base + shift
+            return when {
+                value > 65_535 -> base - shift
+                value < 1_025 -> base + 2 * shift
+                else -> value
+            }
+        }
 
         fun start(context: Context) {
             val intent = Intent(context, ProxyService::class.java)

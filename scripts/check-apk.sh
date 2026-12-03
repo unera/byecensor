@@ -26,15 +26,20 @@ echo "размер:     $SIZE байт"
 unzip -l "$APK" 2>/dev/null | grep -q 'lib/arm64-v8a/libxray.so' \
   || fail "в APK нет lib/arm64-v8a/libxray.so — собрано без scripts/fetch-core.sh"
 
+# 1б. Клиент mieru. Без него работают все профили, кроме mieru, и молча — поэтому проверяем
+#     файл так же строго: релиз без второго движка не должен уехать незамеченным.
+unzip -l "$APK" 2>/dev/null | grep -q 'lib/arm64-v8a/libmieru.so' \
+  || fail "в APK нет lib/arm64-v8a/libmieru.so — собрано без scripts/fetch-mieru.sh"
+
 # 2. Гео-данные: без них Xray поднимается, но правила direct/proxy не работают.
 for asset in geoip.dat geosite.dat; do
   unzip -l "$APK" 2>/dev/null | grep -q "assets/$asset" \
     || fail "в APK нет assets/$asset"
 done
 
-# 3. Объём: с ядром APK весит около 22 МБ, без него — около 6. Ловим и случай,
-#    когда ядро есть, но пустое (оборванная закачка).
-[ "$SIZE" -gt 15000000 ] || fail "APK подозрительно мал: $SIZE байт (с ядром ожидается ~22 МБ)"
+# 3. Объём: с ядром и клиентом mieru APK весит около 38 МБ, без ядра — около 6. Ловим и
+#    случай, когда бинарь есть, но пустой (оборванная закачка).
+[ "$SIZE" -gt 25000000 ] || fail "APK подозрительно мал: $SIZE байт (с двумя движками ожидается ~31 МБ)"
 
 # 4. Подпись и название — через build-tools, если они есть.
 SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}

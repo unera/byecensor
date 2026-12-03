@@ -48,6 +48,8 @@ class Store(context: Context) {
                     flow = item.optString("flow"),
                     method = item.optString("method"),
                     fingerprint = item.optString("fingerprint"),
+                    user = item.optString("user"),
+                    raw = item.optString("raw"),
                 )
             }
         }
@@ -68,7 +70,9 @@ class Store(context: Context) {
                     .put("hostHeader", server.hostHeader)
                     .put("flow", server.flow)
                     .put("method", server.method)
-                    .put("fingerprint", server.fingerprint))
+                    .put("fingerprint", server.fingerprint)
+                    .put("user", server.user)
+                    .put("raw", server.raw))
             }
             prefs.edit().putString("servers", array.toString()).apply()
         }
@@ -222,6 +226,17 @@ class Store(context: Context) {
     var viaServer: Boolean
         get() = prefs.getBoolean("via-server", false)
         set(value) = prefs.edit().putBoolean("via-server", value).apply()
+
+    /**
+     * The tun mode switch on the main screen.
+     *
+     * Stored, and nothing else yet: the tunnel itself is a VpnService, and this app deliberately
+     * has none. The switch exists first so that the screen keeps its shape, and so that a person
+     * who turns it on once finds it still on after a restart.
+     */
+    var tunMode: Boolean
+        get() = prefs.getBoolean("tun-mode", false)
+        set(value) = prefs.edit().putBoolean("tun-mode", value).apply()
 
     /**
      * Domains that must not go through the server.

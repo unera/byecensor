@@ -6,8 +6,9 @@ local.properties
 *.iml
 .idea/
 
-# The kernel binary and the geo data are downloaded, not committed: 44 MB per commit would
-# bury every real change. scripts/fetch-core.sh puts them in place.
+# The binaries (the xray kernel, the mieru client) and the geo data are downloaded, not
+# committed: 48 MB per commit would bury every real change. scripts/fetch-core.sh and
+# scripts/fetch-mieru.sh put them in place.
 app/src/main/jniLibs/
 app/src/main/assets/*.dat
 

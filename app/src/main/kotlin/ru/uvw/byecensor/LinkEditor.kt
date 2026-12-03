@@ -20,6 +20,9 @@ import ru.uvw.byecensor.store.Store
  * goes through the same [Server.parse] the paste path uses, so a link the app cannot dial is
  * refused here — with the reason under the field — instead of becoming a broken configuration.
  *
+ * A mieru profile has no share link; its editable form is the profile JSON itself, which the same
+ * parser accepts and which the local client is handed as is.
+ *
  * Shared by both screens that list servers: one implementation, so the two cannot drift apart.
  */
 object LinkEditor {
@@ -34,7 +37,7 @@ object LinkEditor {
             setText(server.link())
             setTextColor(Color.parseColor("#dce6ff"))
             setHintTextColor(Color.parseColor("#6b7280"))
-            setHint("vless://…")
+            setHint("vless://… или JSON профиля mieru")
             // 13 × 1.3: ссылку правят глазами и на ходу, а не в лупу
             textSize = 17f
             setTypeface(Typeface.MONOSPACE)
@@ -73,7 +76,8 @@ object LinkEditor {
                 when {
                     raw.isBlank() -> input.error = "ссылка пустая"
                     parsed == null ->
-                        input.error = "не ссылка: нужна vless://, vmess://, trojan:// или ss://"
+                        input.error =
+                            "не ссылка: нужна vless://, vmess://, trojan://, ss:// или JSON mieru"
                     else -> {
                         store.replace(server, parsed)
                         dialog.dismiss()

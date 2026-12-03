@@ -655,6 +655,14 @@ class SectionActivity : AppCompatActivity() {
             recreate()
             return
         }
+        // a mieru profile is JSON, not a link: the second engine comes in through this door
+        val imported = ru.uvw.byecensor.logic.Server.parseJson(text)
+        if (imported.isNotEmpty()) {
+            val added = store.add(imported)
+            toast(if (added == 0) "такой профиль уже есть" else "добавлено профилей: $added")
+            recreate()
+            return
+        }
         if (text.startsWith("http://") || text.startsWith("https://")) {
             store.subscription = text.trim()
             toast("тяну подписку…")
@@ -673,7 +681,7 @@ class SectionActivity : AppCompatActivity() {
             }.apply { isDaemon = true }.start()
             return
         }
-        toast("в буфере не ссылка: нужна vless://… или адрес подписки")
+        toast("в буфере не ссылка и не профиль: нужна vless://…, JSON mieru или адрес подписки")
     }
 
     /** A setting that is also a thing to copy: the row edits it, the square beside it copies. */

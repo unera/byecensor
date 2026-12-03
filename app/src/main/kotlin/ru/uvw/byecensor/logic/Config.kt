@@ -14,6 +14,10 @@ import org.json.JSONObject
  * 2. routing is a mode, not a script: "everything through the proxy", "Russian addresses
  *    direct" and "direct by default" cover what people actually do. Anything more is a
  *    config editor, and this app is not one.
+ *
+ * A mieru profile is the exception that proves the rule above: xray still owns the routing, but
+ * its uplink is a SOCKS door on loopback that the mieru client serves. The rules, the domain lists
+ * and the counters therefore work unchanged, and mieru is one more way out of the phone.
  */
 object Config {
     /** Where the app listens: loopback only, because nobody else should reach it. */
@@ -34,6 +38,8 @@ object Config {
      * @param directDomains - domains that must not go through the server (`ru` covers a country).
      * @param viaServer - false means everything goes direct, which is a proxy that is up and unused.
      * @param apiPort - where the stats API listens on loopback; 0 turns the counters off.
+     * @param mieruPort - the loopback SOCKS door of the mieru client; required with a mieru
+     *   profile, ignored otherwise.
      * @returns the JSON the kernel reads.
      */
     fun build(
@@ -51,6 +57,7 @@ object Config {
         waKeyFile: String? = null,
         mux: Boolean = true,
         apiPort: Int = 0,
+        mieruPort: Int = 0,
     ): JSONObject {
         require(port in 1024..65535) { "порт должен быть от 1024 до 65535" }
         require(user.isNotBlank()) { "нужен логин SOCKS: без него к прокси подключится кто угодно" }
@@ -134,7 +141,7 @@ object Config {
 
         val outbounds = JSONArray()
         if (server != null && viaServer) {
-            outbounds.put(server.outbound(mux))
+            outbounds.put(uplink(server, mux, mieruPort))
         }
         outbounds.put(JSONObject().put("tag", "direct").put("protocol", "freedom"))
         outbounds.put(JSONObject().put("tag", "block").put("protocol", "blackhole"))
@@ -202,5 +209,26 @@ object Config {
 
         return root.put("policy", JSONObject().put("levels", JSONObject()
             .put("0", JSONObject().put("handshake", 4).put("connIdle", 300))))
+    }
+
+    /**
+     * The outbound the rules call "proxy": the server itself, or the door the mieru client opens.
+     *
+     * Same tag either way, because for everything above it — the routing rules, the domain lists,
+     * the WhatsApp doors — it is the same thing: where traffic goes when it is not direct.
+     */
+    private fun uplink(server: Server, mux: Boolean, mieruPort: Int): JSONObject {
+        if (server.protocol != Server.MIERU) return server.outbound(mux)
+        require(mieruPort in 1024..65535) {
+            "нужен локальный порт mieru: без клиента трафику некуда идти"
+        }
+        return JSONObject()
+            .put("tag", "proxy")
+            .put("protocol", "socks")
+            .put("settings", JSONObject().put("servers", JSONArray().put(
+                JSONObject().put("address", LISTEN).put("port", mieruPort),
+            )))
+            // the client is a process on this phone: nothing to negotiate, no TLS to hide behind
+            .put("streamSettings", JSONObject().put("network", "tcp").put("security", "none"))
     }
 }

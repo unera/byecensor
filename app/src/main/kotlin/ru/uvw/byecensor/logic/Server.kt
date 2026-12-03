@@ -10,8 +10,12 @@ import java.util.Base64
  * One upstream server, parsed from a share link.
  *
  * The links people paste come from subscription panels: `vless://`, `vmess://` (base64 JSON),
- * `trojan://`, `ss://`. Parsing lives here, pure, so the rules are testable without a phone:
- * what counts as a valid link, what the remark is, which fields each protocol needs.
+ * `trojan://`, `ss://`. A mieru profile has no link in that family — its own form is the JSON the
+ * mieru client reads — so the same parser takes that JSON too, and [MIERU] marks what came out of
+ * it: the mieru kernel is a local process this app starts itself, not a server xray dials.
+ *
+ * Parsing lives here, pure, so the rules are testable without a phone: what counts as a valid
+ * link, what the remark is, which fields each protocol needs.
  */
 data class Server(
     val id: String,
@@ -37,9 +41,23 @@ data class Server(
      * firefox one still slips through, and a saved server must be editable to say so.
      */
     val fingerprint: String = "",
+    /** mieru user name. The password of the same pair is [secret], as for every other protocol. */
+    val user: String = "",
+    /**
+     * The mieru profile exactly as it was pasted, JSON and all.
+     *
+     * mieru carries settings this app has no fields for — multiplexing level, handshake mode, the
+     * traffic pattern that shapes the packets, several ports per server. Rewriting those into a
+     * lossy model would quietly drop what makes mieru mieru, so the profile is kept whole and the
+     * local client config is built from it.
+     */
+    val raw: String = "",
 ) {
     /** The xray outbound for this server, exactly as the kernel wants it. */
     fun outbound(mux: Boolean = true): JSONObject {
+        require(protocol != MIERU) {
+            "у mieru нет аутбаунда xray: трафик в него несёт локальный клиент"
+        }
         val outbound = JSONObject().put("tag", "proxy").put("protocol", protocol)
         // Mux keeps one connection for every stream instead of opening a new one per request:
         // less churn means less to notice for the middlebox that resets connections on volume.
@@ -157,6 +175,9 @@ data class Server(
                     .encodeToString("$method:$secret".toByteArray())
                 "ss://$credentials@${address()}$remark"
             }
+            // mieru has no share link of its own family here: its editable form is the profile
+            // JSON the client reads, so the editor shows exactly what would be handed to it
+            MIERU -> mieruProfile()
             else -> ""
         }
     }
@@ -164,7 +185,31 @@ data class Server(
     /** host:port, with brackets when the host is an IPv6 literal. */
     private fun address(): String = if (host.contains(':')) "[$host]:$port" else "$host:$port"
 
+    /**
+     * The mieru profile, pretty-printed when it parses.
+     *
+     * A pasted profile is kept as given and only reformatted for reading; one built from the fields
+     * of this object (a profile this app assembled itself) is written out in full.
+     */
+    fun mieruProfile(): String {
+        if (raw.isNotBlank()) {
+            return runCatching { JSONObject(raw).toString(2) }.getOrDefault(raw)
+        }
+        return JSONObject()
+            .put("profileName", title())
+            .put("user", JSONObject().put("name", user).put("password", secret))
+            .put("servers", JSONArray().put(JSONObject()
+                .put("ipAddress", host)
+                .put("portBindings", JSONArray().put(JSONObject()
+                    .put("port", port)
+                    .put("protocol", transport.uppercase())))))
+            .toString(2)
+    }
+
     companion object {
+        /** The protocol name of a mieru profile: a local client process, not a wire protocol. */
+        const val MIERU = "mieru"
+
         /** @returns the server, or null when the text is not a link we understand. */
         fun parse(text: String): Server? {
             val link = text.trim()
@@ -173,6 +218,7 @@ data class Server(
                 link.startsWith("vmess://", true) -> parseVmess(link)
                 link.startsWith("trojan://", true) -> parseTrojan(link)
                 link.startsWith("ss://", true) -> parseShadowsocks(link)
+                link.startsWith("{") -> parseJson(link).firstOrNull()
                 else -> null
             }
         }
@@ -183,6 +229,56 @@ data class Server(
             .filter { it.isNotEmpty() }
             .mapNotNull { parse(it) }
             .toList()
+
+        /**
+         * mieru profiles out of pasted JSON.
+         *
+         * Two shapes are accepted because both are what people actually have at hand: a whole
+         * client config (`profiles` with `activeProfile`) as `mieru export config` produces it, and
+         * a single profile object — the piece a subscription hands out. Anything that is not a
+         * profile with a user and at least one server port is not guessed at: it returns empty.
+         */
+        fun parseJson(text: String): List<Server> {
+            val root = runCatching { JSONObject(text.trim()) }.getOrNull() ?: return emptyList()
+            val profiles = root.optJSONArray("profiles")
+            if (profiles != null) {
+                return (0 until profiles.length())
+                    .mapNotNull { profiles.optJSONObject(it)?.let { profile -> mieruOf(profile) } }
+            }
+            return listOfNotNull(mieruOf(root))
+        }
+
+        /** One mieru profile object as a [Server], or null when it is not one. */
+        private fun mieruOf(profile: JSONObject): Server? {
+            val user = profile.optJSONObject("user") ?: return null
+            val name = user.optString("name")
+            val password = user.optString("password")
+            if (name.isBlank() || password.isBlank()) return null
+            val servers = profile.optJSONArray("servers") ?: return null
+            val first = servers.optJSONObject(0) ?: return null
+            val host = first.optString("ipAddress").ifBlank { first.optString("domainName") }
+            if (host.isBlank()) return null
+            // the first binding with a single port: a range is a thing mieru handles better than
+            // this screen does, and it stays in the profile that is handed to the client anyway
+            val bindings = first.optJSONArray("portBindings") ?: return null
+            val binding = (0 until bindings.length())
+                .mapNotNull { bindings.optJSONObject(it) }
+                .firstOrNull { it.optInt("port") > 0 } ?: return null
+            val port = binding.optInt("port")
+            val transport = binding.optString("protocol", "TCP").ifBlank { "TCP" }.lowercase()
+            val title = profile.optString("profileName").ifBlank { "$host:$port" }
+            return Server(
+                id = "$MIERU:$title:${(name + password).hashCode()}:$host:$port",
+                name = title,
+                protocol = MIERU,
+                host = host,
+                port = port,
+                secret = password,
+                user = name,
+                transport = transport,
+                raw = profile.toString(),
+            )
+        }
 
         private fun parseVless(link: String): Server? {
             val body = link.removePrefix("vless://")
