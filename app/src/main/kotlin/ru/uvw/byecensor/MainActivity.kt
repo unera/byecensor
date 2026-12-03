@@ -613,6 +613,22 @@ class MainActivity : AppCompatActivity() {
                 else -> Color.parseColor("#c9c9c9")
             },
         )
+        // a message about a switch that has already happened is worse than no message: "включаю
+        // сервер…" used to sit under the button long after the port answered
+        if (ProxyService.State.ready && pendingActive) {
+            pendingActive = false
+            pendingTicker.removeCallbacks(tick)
+            if (result.text.startsWith(pendingText)) result.text = ""
+        }
+        // the interface is a state, not an event: while both switches say "on" and it is missing,
+        // it is brought back by itself instead of waiting for another tap
+        val now = System.currentTimeMillis()
+        if (!busy && store.viaServer && store.tunMode && !TunService.State.up &&
+            now - lastTunAttempt > 5_000
+        ) {
+            lastTunAttempt = now
+            TunService.reconcile(this)
+        }
         probes.visibility = if (configured) View.VISIBLE else View.GONE
         // the switch keeps its stored position either way; dimming says that right now it decides
         // nothing, because the whole-phone carrying it is about only happens through the server
@@ -809,9 +825,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
     private var pendingText = ""
+    /** Идёт ли сейчас ожидание: пока оно идёт, под кнопкой считается счётчик секунд. */
+    private var pendingActive = false
+    /** Когда в последний раз просили поднять tun — чтобы не спрашивать каждую секунду. */
+    private var lastTunAttempt = 0L
 
     private fun pending(text: String) {
         pendingText = text
+        pendingActive = true
         pendingSeconds = 0
         pendingTicker.removeCallbacks(tick)
         pendingTicker.postDelayed(tick, 1000)
@@ -891,6 +912,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showResult(answer: Probe.Result) {
+        pendingActive = false
         pendingTicker.removeCallbacks(tick)
         // тест только что прогнал трафик: счётчики надо забрать у ядра, не дожидаясь тика
         ProxyService.pollTraffic(this)
@@ -1253,6 +1275,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun endTransition() {
         transitionArmed = false
+        pendingActive = false
         pendingTicker.removeCallbacks(tick)
         if (store.tunMode && store.viaServer && !TunService.State.up) {
             val why = ProxyService.State.error ?: "ядро не приняло интерфейс tun"

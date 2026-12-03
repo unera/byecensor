@@ -140,12 +140,10 @@ class ProxyService : Service() {
                 // kernel the moment the tunnel came up, and the tunnel came up again — a loop the
                 // journal showed as "сеть сменилась" right after "интерфейс поднят".
                 val capabilities = runCatching { manager.getNetworkCapabilities(network) }.getOrNull()
-                if (capabilities?.hasTransport(
-                        android.net.NetworkCapabilities.TRANSPORT_VPN,
-                    ) == true
-                ) {
-                    return
-                }
+                // an unknown network is not a reason to rebuild the kernel, and a VPN network is
+                // our own tunnel arriving: neither carries traffic that needs a new config
+                if (capabilities == null) return
+                if (capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) return
                 // a handover between Wi-Fi and mobile data can report two changes in a row; one
                 // restart is enough for both
                 if (System.currentTimeMillis() - lastNetworkRestart < 3_000) return
