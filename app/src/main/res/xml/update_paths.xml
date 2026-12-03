@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Только папка обновлений: отдавать наружу весь filesDir приложению незачем. -->
+<!-- Только то, что действительно отдаётся наружу: папка обновлений и файл маршрутов.
+     Отдавать весь filesDir приложению незачем. -->
 <paths>
     <files-path name="updates" path="updates/" />
+    <files-path name="routing" path="routing/" />
 </paths>

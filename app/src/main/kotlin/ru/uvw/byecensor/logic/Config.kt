@@ -214,11 +214,17 @@ object Config {
                     .put("outboundTag", "dns-out"))
             }
             // "always through the server" comes first: rules are read top to bottom, and a name on
-            // both lists means the person wanted it proxied, not spared
-            val through = proxyDomains.map { it.trim() }.filter { it.isNotBlank() }
-            if (through.isNotEmpty()) {
+            // both lists means the person wanted it proxied, not spared. Names and addresses are
+            // separate fields in the kernel — a list may hold both, so it becomes two rules.
+            val (throughNames, throughIps) = Routing.split(proxyDomains)
+            if (throughNames.isNotEmpty()) {
                 rules.put(JSONObject().put("type", "field")
-                    .put("domain", JSONArray(through))
+                    .put("domain", JSONArray(throughNames))
+                    .put("outboundTag", "proxy"))
+            }
+            if (throughIps.isNotEmpty()) {
+                rules.put(JSONObject().put("type", "field")
+                    .put("ip", JSONArray(throughIps))
                     .put("outboundTag", "proxy"))
             }
             // the WhatsApp doors carry their own destination, so they need a rule of their own:
@@ -231,10 +237,15 @@ object Config {
                     .put("inboundTag", waTags)
                     .put("outboundTag", "proxy"))
             }
-            val direct = directDomains.map { it.trim() }.filter { it.isNotBlank() }
-            if (direct.isNotEmpty()) {
+            val (directNames, directIps) = Routing.split(directDomains)
+            if (directNames.isNotEmpty()) {
                 rules.put(JSONObject().put("type", "field")
-                    .put("domain", JSONArray(direct))
+                    .put("domain", JSONArray(directNames))
+                    .put("outboundTag", "direct"))
+            }
+            if (directIps.isNotEmpty()) {
+                rules.put(JSONObject().put("type", "field")
+                    .put("ip", JSONArray(directIps))
                     .put("outboundTag", "direct"))
             }
         }

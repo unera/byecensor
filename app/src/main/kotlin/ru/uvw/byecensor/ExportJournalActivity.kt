@@ -40,11 +40,17 @@ class ExportJournalActivity : Activity() {
             finishWith(RESULT_CANCELED, null, "токен журнала не совпал")
             return
         }
-        val onlyApp = param("only") == "app"
-        val lines = if (onlyApp) ProxyService.State.own else ProxyService.State.lines
-        val text = lines.joinToString("\n").ifBlank { "журнал пуст" }
+        // the same door exports the routing lists: `byecensor://routing?path=…` writes the YAML
+        val what = intent.data?.host ?: param("what").ifBlank { "journal" }
+        val text = if (what == "routing") {
+            ru.uvw.byecensor.logic.Routing.format(store.directDomains, store.proxyDomains)
+        } else {
+            val onlyApp = param("only") == "app"
+            val lines = if (onlyApp) ProxyService.State.own else ProxyService.State.lines
+            lines.joinToString("\n").ifBlank { "журнал пуст" }
+        }
 
-        val (folder, name) = destination()
+        val (folder, name) = destination(what)
         val written = runCatching { write(folder, name, text) }.getOrNull()
         if (written == null) {
             finishWith(RESULT_CANCELED, null, "не удалось записать файл журнала")
@@ -58,7 +64,7 @@ class ExportJournalActivity : Activity() {
         intent.data?.getQueryParameter(name) ?: intent.getStringExtra(name).orEmpty()
 
     /** `path` wins when it points under Download; otherwise the folder and the name are used. */
-    private fun destination(): Pair<String, String> {
+    private fun destination(what: String): Pair<String, String> {
         val path = param("path").trim()
         val prefix = "/storage/emulated/0/Download/"
         if (path.startsWith(prefix) && path.length > prefix.length) {
@@ -70,7 +76,7 @@ class ExportJournalActivity : Activity() {
         val folder = param("folder").trim().takeUnless { it.isNullOrBlank() }
             ?: "ByeCensor"
         val name = param("name").trim().takeUnless { it.isNullOrBlank() }
-            ?: "byecensor-journal.txt"
+            ?: if (what == "routing") "routing.yaml" else "byecensor-journal.txt"
         return folder to name
     }
 

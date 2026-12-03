@@ -19,9 +19,11 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import ru.uvw.byecensor.logic.Config
 import ru.uvw.byecensor.logic.Probe
+import ru.uvw.byecensor.logic.Routing
 import ru.uvw.byecensor.logic.Server
 import ru.uvw.byecensor.logic.Updater
 import ru.uvw.byecensor.store.Store
+import java.io.File
 
 /**
  * One settings screen, chosen by the `section` extra.
@@ -33,6 +35,8 @@ class SectionActivity : AppCompatActivity() {
     private lateinit var store: Store
     private lateinit var root: LinearLayout
     private lateinit var section: String
+    /** Выбор файла с маршрутами: код запроса, по которому его узнают в onActivityResult. */
+    private val REQUEST_ROUTING = 3001
     /** Состояние разрешения на установку: с ним экран понимает, что надо перерисоваться. */
     private var canInstall = false
 
@@ -481,6 +485,15 @@ class SectionActivity : AppCompatActivity() {
      */
     private fun routing() {
         header(title())
+        // The lists are a file: edited on a computer, sent in a chat, pasted back. Both buttons do
+        // exactly that, without a text field in between.
+        root.addView(Ui.button(this, "Экспортировать маршруты") { exportRouting() })
+        root.addView(Ui.button(this, "Импортировать из файла") { importRouting() })
+        root.addView(Ui.line(this,
+            "Файл — обычный YAML: секции direct и vpn, домены и IP-адреса вперемешку, " +
+                "подсети тоже. Экспорт сразу предлагает, куда его отправить").apply {
+            setPadding(dp(28), 0, dp(28), dp(8))
+        })
         domainSection(
             title = "Напрямую",
             hint = "Эти домены идут мимо сервера. Долгое нажатие — удалить",
@@ -495,6 +508,81 @@ class SectionActivity : AppCompatActivity() {
             onForget = { value -> store.proxyDomains = store.proxyDomains - value; store.configDirty = true },
             onAdd = { value -> store.proxyDomains = store.proxyDomains + value; store.configDirty = true },
         )
+    }
+
+    /**
+     * Write the routing lists to a file and let the person send it somewhere.
+     *
+     * The share sheet is opened right away: an exported file that has to be found in a file manager
+     * afterwards is a file that never gets sent.
+     */
+    private fun exportRouting() {
+        val text = Routing.format(store.directDomains, store.proxyDomains)
+        val file = File(File(filesDir, "routing"), "routing.yaml").apply {
+            parentFile?.mkdirs()
+            writeText(text)
+        }
+        val uri = runCatching {
+            androidx.core.content.FileProvider.getUriForFile(this, "$packageName.updates", file)
+        }.getOrNull()
+        if (uri == null) {
+            toast("не удалось подготовить файл маршрутов")
+            return
+        }
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "application/yaml"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "byecensor: маршруты")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching { startActivity(Intent.createChooser(send, "Отправить маршруты")) }
+            .onFailure { toast("некуда отправить файл") }
+    }
+
+    /** Let the person pick a file with routing lists, then apply it after showing what is inside. */
+    private fun importRouting() {
+        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        runCatching { startActivityForResult(pick, REQUEST_ROUTING) }
+            .onFailure { toast("не удалось открыть выбор файла") }
+    }
+
+    private fun applyRouting(uri: android.net.Uri) {
+        val text = runCatching {
+            contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+        }.getOrNull()
+        if (text.isNullOrBlank()) {
+            toast("файл пустой или не читается")
+            return
+        }
+        val lists = Routing.parse(text)
+        if (lists.isEmpty) {
+            toast("в файле нет ни direct, ни vpn — ничего не меняю")
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Импортировать маршруты?")
+            .setMessage(
+                "Напрямую: ${lists.direct.size}\nЧерез прокси: ${lists.vpn.size}\n\n" +
+                    "Текущие списки будут заменены",
+            )
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton("Импортировать") { _, _ ->
+                store.directDomains = lists.direct
+                store.proxyDomains = lists.vpn
+                store.configDirty = true
+                toast("маршруты импортированы")
+                render()
+            }
+            .show()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_ROUTING || resultCode != RESULT_OK) return
+        data?.data?.let { applyRouting(it) }
     }
 
     private fun domainSection(

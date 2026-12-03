@@ -107,6 +107,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="byecensor" android:host="journal" />
+                <data android:scheme="byecensor" android:host="routing" />
             </intent-filter>
         </activity>
 
