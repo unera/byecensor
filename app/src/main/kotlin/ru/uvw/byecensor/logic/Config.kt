@@ -40,6 +40,9 @@ object Config {
      * @param apiPort - where the stats API listens on loopback; 0 turns the counters off.
      * @param mieruPort - the loopback SOCKS door of the mieru client; required with a mieru
      *   profile, ignored otherwise.
+     * @param tun - true when the app's own VpnService has a tun interface up and the kernel should
+     *   take its traffic from it. The descriptor itself is not a config value: the kernel reads the
+     *   number from `XRAY_TUN_FD`, which only the process that started it can set.
      * @returns the JSON the kernel reads.
      */
     fun build(
@@ -58,6 +61,7 @@ object Config {
         mux: Boolean = true,
         apiPort: Int = 0,
         mieruPort: Int = 0,
+        tun: Boolean = false,
     ): JSONObject {
         require(port in 1024..65535) { "порт должен быть от 1024 до 65535" }
         require(user.isNotBlank()) { "нужен логин SOCKS: без него к прокси подключится кто угодно" }
@@ -139,6 +143,21 @@ object Config {
                     .put("followRedirect", false)))
         }
 
+        // The tun interface, when the app's VpnService made one. Appended last on purpose: the
+        // SOCKS door stays the first inbound, because it is the one app settings point at.
+        if (tun) {
+            inbounds.put(JSONObject()
+                .put("tag", "tun")
+                .put("port", 0)
+                .put("protocol", "tun")
+                .put("settings", JSONObject().put("name", "byecensor0").put("mtu", 1500))
+                // at layer 3 there are no names: without sniffing the domain rules would never
+                // match, and "ru direct" would stop meaning anything in tun mode
+                .put("sniffing", JSONObject()
+                    .put("enabled", true)
+                    .put("destOverride", JSONArray().put("http").put("tls").put("quic"))))
+        }
+
         val outbounds = JSONArray()
         if (server != null && viaServer) {
             outbounds.put(uplink(server, mux, mieruPort))
@@ -160,6 +179,14 @@ object Config {
                 .put("network", "tcp,udp")
                 .put("outboundTag", "direct"))
         } else {
+            // DNS from the tunnel goes through the server as well: a resolver reached directly
+            // would name every site the phone visits, which is the leak this app exists to close
+            if (tun) {
+                rules.put(JSONObject().put("type", "field")
+                    .put("inboundTag", JSONArray().put("tun"))
+                    .put("port", "53")
+                    .put("outboundTag", "proxy"))
+            }
             // "always through the server" comes first: rules are read top to bottom, and a name on
             // both lists means the person wanted it proxied, not spared
             val through = proxyDomains.map { it.trim() }.filter { it.isNotBlank() }

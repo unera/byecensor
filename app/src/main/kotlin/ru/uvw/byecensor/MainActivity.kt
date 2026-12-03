@@ -39,6 +39,8 @@ import ru.uvw.byecensor.store.Store
  * used in a hurry and from memory.
  */
 class MainActivity : AppCompatActivity() {
+    /** The system's "may this app make a VPN" question, recognised by its request code. */
+    private val requestVpn = 7001
     private lateinit var store: Store
     private lateinit var button: ImageView
     private lateinit var clock: TextView
@@ -65,6 +67,8 @@ class MainActivity : AppCompatActivity() {
     private var restartsTried = 0
     private var lastAliveCheck = 0L
     private var lastRestartAt = 0L
+    /** Переключатель tun: его приходится возвращать назад, когда система не дала разрешение. */
+    private var tunSwitch: Toggle? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -131,6 +135,13 @@ class MainActivity : AppCompatActivity() {
         // прокси живёт всегда: приложение открыто — значит локальный порт уже слушает, и
         // приложениям не нужно ждать, пока человек нажмёт что-то
         if (!ProxyService.State.running) ProxyService.start(this)
+        // a VpnService does not outlive the app process: when the mode is on and the permission is
+        // already granted, the interface comes back on its own, without asking anything again
+        if (store.tunMode && !TunService.State.up &&
+            runCatching { android.net.VpnService.prepare(this) }.getOrNull() == null
+        ) {
+            TunService.start(this)
+        }
         // на входе в экран — свежие цифры, а не те, что были на прошлом тике
         if (ProxyService.State.running) ProxyService.pollTraffic(this)
         if (store.configDirty) {
@@ -551,10 +562,18 @@ class MainActivity : AppCompatActivity() {
         )
 
         clock.text = if (ready) uptime() else "00:00:00"
+        // the tun interface is the one thing the pill has to mention on its own: in tun mode the
+        // proxy is up for every app on the phone, and in "tun не поднят" nothing is tunneled at all
+        val tunUp = TunService.State.up
+        val tunMark = when {
+            tunUp -> " · tun"
+            store.tunMode -> " · tun не поднят"
+            else -> ""
+        }
         pill.text = when {
             !configured -> "нет конфигурации · напрямую"
-            !viaServer -> if (ready) "Напрямую" else "Поднимаю прокси…"
-            ready -> "Соединено"
+            !viaServer -> if (ready) "Напрямую$tunMark" else "Поднимаю прокси…"
+            ready -> "Соединено$tunMark"
             running -> "Запущено, ждём соединения…"
             else -> "Не подключено"
         }
@@ -979,30 +998,62 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /** The tun switch with its word: on the left, where the two extra test squares used to be. */
+    private fun tunMode(): LinearLayout {
+        tunSwitch = Toggle(this, store.tunMode) { on -> setTunMode(on) }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(TextView(this@MainActivity).apply {
+                text = "режим tun"
+                textSize = 13f
+                setTextColor(Color.parseColor("#c9c9c9"))
+                setPadding(0, 0, dp(10), 0)
+            })
+            addView(tunSwitch)
+        }
+    }
+
     /**
-     * The tun switch, on the left of the test button where the two extra squares used to sit.
+     * Turn the tun mode on or off.
      *
-     * A checkbox and not a button, because it is a state that outlives the screen: it is read back
-     * from the store on every open. The tunnel it will drive is a `VpnService`, which this app
-     * deliberately does not have yet — so switching it on says so plainly instead of pretending
-     * that traffic moved.
+     * On means asking the system for a VPN interface first — that question is the person's to
+     * answer, and a "no" puts the switch back rather than leaving it lying. Off takes the interface
+     * down and restarts the kernel without the tun inbound, so every app goes back to needing its
+     * own proxy settings.
      */
-    private fun tunMode(): android.widget.CheckBox = android.widget.CheckBox(this).apply {
-        text = "режим tun"
-        textSize = 13f
-        setTextColor(Color.parseColor("#c9c9c9"))
-        buttonTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#4f8fe0"))
-        // set before the listener: restoring the stored value is not a person's decision
-        isChecked = store.tunMode
-        setPadding(0, 0, dp(8), 0)
-        setOnCheckedChangeListener { _, checked ->
-            store.tunMode = checked
-            result.text = if (checked) {
-                "режим tun включён: сам туннель появится следующим шагом"
-            } else {
-                "режим tun выключен"
-            }
+    private fun setTunMode(on: Boolean) {
+        store.tunMode = on
+        if (!on) {
+            TunService.stop(this)
+            result.text = "режим tun выключен"
             result.setTextColor(Color.parseColor("#c9c9c9"))
+            return
+        }
+        val consent = runCatching { android.net.VpnService.prepare(this) }.getOrNull()
+        if (consent != null) {
+            runCatching { startActivityForResult(consent, requestVpn) }.onFailure {
+                store.tunMode = false
+                tunSwitch?.setChecked(false)
+                result.text = "не удалось спросить про VPN: ${it.message}"
+            }
+            return
+        }
+        TunService.start(this)
+        pending("поднимаю tun…")
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != requestVpn) return
+        if (resultCode == RESULT_OK) {
+            TunService.start(this)
+            pending("поднимаю tun…")
+        } else {
+            store.tunMode = false
+            tunSwitch?.setChecked(false)
+            result.text = "без разрешения на VPN туннель не включается"
+            result.setTextColor(Color.parseColor("#e0574f"))
         }
     }
 

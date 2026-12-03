@@ -86,5 +86,17 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="local SOCKS proxy for apps that support one" />
         </service>
+
+        <!-- Режим tun: единственный способ получить на Android tun-устройство — VpnService,
+             а BIND_VPN_SERVICE — это то, чем система подтверждает, что служба имеет право
+             просить интерфейс. Включается человеком, по умолчанию выключено -->
+        <service
+            android:name=".TunService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

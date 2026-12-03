@@ -1,0 +1,114 @@
+package ru.uvw.byecensor
+
+import android.content.Context
+import android.content.Intent
+import android.net.VpnService
+import android.os.ParcelFileDescriptor
+
+/**
+ * The tun mode: a real VpnService, and the reason this app can replace a full tunnel client.
+ *
+ * This is the one place where the app stops being invisible. A tun device on Android can only be
+ * made by a VpnService, and a VpnService is exactly what apps look at when they refuse to work
+ * "with a VPN on" — so the switch that turns this on is a trade, not an upgrade: in tun mode
+ * everything on the phone goes through the kernel, and the system reports a VPN.
+ *
+ * The descriptor is handed to the kernel, which does the routing itself: xray has a `tun` inbound
+ * that takes a file descriptor on Android, so no tun2socks library is needed. The app itself is
+ * excluded from the interface — the kernel's own uplink must leave through the physical network,
+ * or every packet would come back into the tunnel it just left.
+ */
+class TunService : VpnService() {
+    private var tun: ParcelFileDescriptor? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            shut()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (tun != null) return START_STICKY
+        val descriptor = runCatching { establish() }.getOrNull()
+        if (descriptor == null) {
+            // no consent, or the system refused: the switch goes back and the app says why
+            State.fd = -1
+            ProxyService.State.error = "нет разрешения на VPN: туннель не поднялся"
+            ProxyService.State.log("tun: establish() вернул null — разрешение не выдано")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        tun = descriptor
+        State.fd = descriptor.fd
+        ProxyService.State.log("tun: интерфейс поднят, дескриптор ${descriptor.fd}")
+        // the kernel takes the descriptor at startup, so it has to be restarted to pick it up
+        runCatching { ProxyService.reload(this) }
+        return START_STICKY
+    }
+
+    private fun establish(): ParcelFileDescriptor? = Builder()
+        .setSession("Bye, Censor!")
+        .setMtu(TUN_MTU)
+        .addAddress(TUN_ADDRESS, 32)
+        .addAddress(TUN_ADDRESS_V6, 128)
+        .addRoute("0.0.0.0", 0)
+        .addRoute("::", 0)
+        .addDnsServer("1.1.1.1")
+        .addDnsServer("8.8.8.8")
+        .apply {
+            // our own sockets stay outside: the tunnel's uplink is one of them
+            runCatching { addDisallowedApplication(packageName) }
+                .onFailure { ProxyService.State.log("tun: себя из туннеля исключить не вышло: ${it.message}") }
+        }
+        .establish()
+
+    /** The system took the interface away (another VPN came up, or the person revoked it). */
+    override fun onRevoke() {
+        ProxyService.State.log("tun: система отобрала интерфейс")
+        shut()
+        stopSelf()
+        super.onRevoke()
+    }
+
+    override fun onDestroy() {
+        shut()
+        super.onDestroy()
+    }
+
+    private fun shut() {
+        runCatching { tun?.close() }
+        tun = null
+        val was = State.fd
+        State.fd = -1
+        if (was >= 0) {
+            ProxyService.State.log("tun: интерфейс закрыт")
+            // the kernel is still configured for a descriptor that no longer exists
+            runCatching { ProxyService.reload(this) }
+        }
+    }
+
+    object State {
+        /** The descriptor the kernel is told to use, or -1 when the tunnel is not up. */
+        @Volatile var fd = -1
+        val up: Boolean get() = fd >= 0
+    }
+
+    companion object {
+        const val TUN_MTU = 1500
+        private const val TUN_ADDRESS = "10.8.0.2"
+        private const val TUN_ADDRESS_V6 = "fd00::2"
+        const val ACTION_START = "ru.uvw.byecensor.TUN_START"
+        const val ACTION_STOP = "ru.uvw.byecensor.TUN_STOP"
+
+        fun start(context: Context) {
+            context.startService(
+                Intent(context, TunService::class.java).setAction(ACTION_START),
+            )
+        }
+
+        fun stop(context: Context) {
+            context.startService(
+                Intent(context, TunService::class.java).setAction(ACTION_STOP),
+            )
+        }
+    }
+}

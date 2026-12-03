@@ -208,17 +208,19 @@ class ProxyService : Service() {
         val mieruPort = if (viaServer && server != null && server.protocol == Server.MIERU) {
             startMieru(server)
         } else 0
+        // the tun descriptor belongs to this process, so the kernel can simply be told its number
+        val tunFd = if (store.tunMode) TunService.State.fd else -1
         val (certFile, keyFile) = waCertificate()
         val config = Config.build(
             server, FrontPort.kernelPort(store.port), store.user, store.password,
             store.directDomains, store.proxyDomains, viaServer,
             if (store.httpPort > 0) FrontPort.kernelPort(store.httpPort) else 0,
             store.waChatPort, store.waMediaPort, certFile, keyFile, store.muxEnabled,
-            Traffic.API_PORT, mieruPort,
+            Traffic.API_PORT, mieruPort, tunFd >= 0,
         )
         State.totalUp = store.trafficUp
         State.totalDown = store.trafficDown
-        startKernel(config.toString())
+        startKernel(config.toString(), tunFd)
     }
 
     /**
@@ -343,7 +345,7 @@ class ProxyService : Service() {
         return if (cert.exists() && key.exists()) cert.absolutePath to key.absolutePath else null to null
     }
 
-    private fun startKernel(config: String): Unit {
+    private fun startKernel(config: String, tunFd: Int = -1): Unit {
         val binary = File(applicationInfo.nativeLibraryDir, "libxray.so")
         require(binary.exists()) { "в приложении нет ядра (libxray.so)" }
         val assets = File(filesDir, "assets").apply { mkdirs() }
@@ -356,6 +358,9 @@ class ProxyService : Service() {
         val configFile = File(filesDir, "config.json").apply { writeText(config) }
         val builder = ProcessBuilder(binary.absolutePath, "run", "-c", configFile.absolutePath)
         builder.environment()["XRAY_LOCATION_ASSET"] = assets.absolutePath
+        // the kernel takes the tun interface by descriptor, not by name: on Android the interface
+        // is the app's own, and only a process the app started can inherit it
+        if (tunFd >= 0) builder.environment()["XRAY_TUN_FD"] = tunFd.toString()
         builder.redirectErrorStream(true)
         val proc = builder.start()
         process = proc

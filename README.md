@@ -29,8 +29,8 @@ setting of their own at all, and saying otherwise would waste an hour of somebod
   server" (wins over the first one, so `ru` direct plus `2ip.ru` proxied works as written);
 - a quick settings tile switches between "through the server" and "direct";
 - the three checks — server, proxy, speed — live in one button's menu, next to a "tun mode" switch
-  that is stored but does nothing yet: the tunnel it will drive is a `VpnService`, and this app
-  deliberately has none so far;
+  that turns the app into a real VPN when the whole phone is to be carried, not just the apps that
+  can be pointed at a proxy (see Tun mode below for what that costs);
 - counts the traffic it carries: this session on the left of the button, everything since the last
   reset on the right (long tap on the right number resets it);
 - the proxy is up whenever the app is; the button chooses where traffic goes, not whether the
@@ -52,6 +52,26 @@ traffic pattern included, none of which this app models as fields.
 The kernel is started by a foreground service and reads a config generated on the fly. Readiness is
 "the port answers", not "a line appeared in the log" — with `loglevel: warning` the kernel never
 announces itself.
+
+## Tun mode
+
+Off by default, and deliberately so. In tun mode the app makes a `VpnService` interface and the
+kernel takes its traffic from it, which means two things at once: every app on the phone is carried
+without any proxy settings, and the system reports a VPN — so the apps that refuse to work "with a
+VPN on" refuse again. That is the trade, and it is the person's to make with a switch.
+
+The interface belongs to the app, not to the kernel: `VpnService.Builder` makes it, and the kernel
+reads packets from the descriptor handed to it in `XRAY_TUN_FD`. Xray has a `tun` inbound for
+exactly this, so no tun2socks library is involved. Two details are what make it work rather than
+loop:
+
+- the app excludes itself (`addDisallowedApplication`), because the kernel's own uplink is a socket
+  of this same app and has to leave through the physical network, not back into the tunnel;
+- the tun inbound sniffs HTTP/TLS/QUIC, because at layer 3 there are no names — without sniffing the
+  domain lists would never match, and "ru direct" would stop meaning anything.
+
+DNS from the tunnel goes through the server as well: a resolver answered directly would name every
+site the phone visits, and that is the leak this whole app exists to close.
 
 ## Traffic counter
 

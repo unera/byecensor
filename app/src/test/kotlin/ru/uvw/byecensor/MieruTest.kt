@@ -15,6 +15,11 @@ import ru.uvw.byecensor.logic.Server
  * into, and what the kernel is told about it.
  */
 class MieruTest {
+    private val vless = Server(
+        id = "1", name = "Узел", protocol = "vless",
+        host = "example.com", port = 443, secret = "uuid", security = "tls",
+    )
+
     private val profile = """
         {
           "profileName": "берлин",
@@ -124,5 +129,27 @@ class MieruTest {
             ).size,
         )
         assertEquals(0, Server.parseJson("не json").size)
+    }
+
+    @Test
+    fun `tun mode adds an interface inbound and sends its dns through the server`() {
+        val plain = Config.build(vless, 1099, "u", "p", viaServer = true)
+        assertEquals(1, plain.getJSONArray("inbounds").length())
+
+        val config = Config.build(vless, 1099, "u", "p", viaServer = true, tun = true)
+        val inbounds = config.getJSONArray("inbounds")
+        // the SOCKS door stays first: app settings point at it, tun mode does not move it
+        assertEquals("socks", inbounds.getJSONObject(0).getString("protocol"))
+        val tun = inbounds.getJSONObject(inbounds.length() - 1)
+        assertEquals("tun", tun.getString("protocol"))
+        assertEquals("tun", tun.getString("tag"))
+        assertEquals(true, tun.getJSONObject("sniffing").getBoolean("enabled"))
+
+        val rules = config.getJSONObject("routing").getJSONArray("rules")
+        val dns = (0 until rules.length())
+            .map { rules.getJSONObject(it) }
+            .firstOrNull { it.optString("port") == "53" }
+        assertNotNull(dns)
+        assertEquals("proxy", dns!!.getString("outboundTag"))
     }
 }
