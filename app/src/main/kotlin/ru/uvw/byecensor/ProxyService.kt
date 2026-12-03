@@ -317,6 +317,22 @@ class ProxyService : Service() {
             if (mieru === proc) mieru = null
             if (!replacing) State.log("mieru: клиент остановился")
         }.apply { isDaemon = true; start() }
+
+        // The kernel is started right after this, and a client that has not opened its door yet
+        // turns the first requests into "connection closed". Waiting here costs a few hundred
+        // milliseconds and removes that window completely.
+        val deadline = System.currentTimeMillis() + 5_000
+        var open = false
+        while (!open && System.currentTimeMillis() < deadline) {
+            open = runCatching {
+                java.net.Socket().use {
+                    it.connect(java.net.InetSocketAddress(Config.LISTEN, socksPort), 300)
+                }
+                true
+            }.getOrDefault(false)
+            if (!open) Thread.sleep(100)
+        }
+        if (!open) State.log("mieru: клиент не открыл порт $socksPort за 5 секунд")
         return socksPort
     }
 
