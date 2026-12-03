@@ -136,13 +136,20 @@ class Store(context: Context) {
             .takeIf { it >= 0 } ?: list.indexOfFirst { signature(it) == signature(old) }
         val selected = prefs.getString("selected", null)
         if (index >= 0) list[index] = edited else list.add(edited)
-        // one entry per server, whatever the rename did to the ids
+        // One entry per server, and the edited one wins: it is the answer to the question the person
+        // just answered. Iterating in list order made an older twin look first and the edit vanish,
+        // which is exactly how "сохранил, а имя прежнее" happened with duplicates in the store.
+        val ordered = listOf(edited) + list.filter { it !== edited }
         val unique = mutableListOf<Server>()
         val seen = mutableSetOf<String>()
-        for (server in list) {
+        for (server in ordered) {
             if (seen.add(signature(server))) unique.add(server)
         }
         servers = unique
+        ProxyService.State.log(
+            "правка: было «${old.title()}», стало «${edited.title()}», " +
+                "в списке: " + unique.joinToString(", ") { it.title() },
+        )
         if (selected == old.id || selected == null) {
             prefs.edit().putString("selected", edited.id).apply()
         }
