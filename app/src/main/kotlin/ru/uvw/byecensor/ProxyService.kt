@@ -713,11 +713,29 @@ class ProxyService : Service() {
          * this app's own lines — which had no time at all — are stamped here, in local time, so that
          * one column of the journal means one thing.
          */
+        /**
+         * One journal line.
+         *
+         * Two buffers on purpose: the full one for the screen, and a second one without the
+         * kernel's per-connection chatter. A tunnel carries thousands of connections an hour, so
+         * the full buffer is a few seconds of traffic — and the moment something breaks, the lines
+         * that explain it are already pushed out of it. The quiet buffer keeps them for whoever
+         * asks the local door with `only=app`.
+         */
         fun log(line: String) {
             val stamped = if (STAMPED.containsMatchIn(line)) line else "${now()} $line"
             lines.add(stamped)
-            while (lines.size > 200) lines.removeAt(0)
+            while (lines.size > 500) lines.removeAt(0)
+            if (!TRAFFIC.containsMatchIn(stamped)) {
+                own.add(stamped)
+                while (own.size > 300) own.removeAt(0)
+            }
         }
+
+        /** The journal without per-connection lines: what the app, the kernel and mieru *said*. */
+        val own = CopyOnWriteArrayList<String>()
+
+        private val TRAFFIC = Regex("""\b(accepted|rejected)\s+(tcp|udp):""")
 
         private val STAMPED = Regex("""^\d{4}[-/]\d{2}[-/]\d{2}""")
 

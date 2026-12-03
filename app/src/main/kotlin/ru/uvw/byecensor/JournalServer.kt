@@ -96,8 +96,10 @@ object JournalServer {
                 java.security.MessageDigest.isEqual(
                     given.toByteArray(), token.toByteArray(),
                 )
+            val appOnly = path.contains("only=app")
             val body = if (allowed) {
-                ProxyService.State.lines.joinToString("\n")
+                (if (appOnly) ProxyService.State.own else ProxyService.State.lines)
+                    .joinToString("\n")
             } else {
                 "Bye, Censor!: GET /journal?token=<токен из настроек → журнал>\n"
             }
