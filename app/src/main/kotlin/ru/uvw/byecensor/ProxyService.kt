@@ -329,7 +329,9 @@ class ProxyService : Service() {
         }
         // the tun descriptor belongs to this process, and the kernel is started by our own C so it
         // can inherit it: Java's launcher hands a child nothing but stdio (measured)
-        val tunFd = if (store.tunMode) TunService.State.fd else -1
+        // a descriptor, not a preference: with a stale number the kernel reads a dead tun, and
+        // without one it would be told to read a tun that is not there at all
+        val tunFd = if (store.tunMode && TunService.State.fd >= 0) TunService.State.fd else -1
         // The mieru server must never travel through the tunnel that leads to it. Two sources on
         // purpose: the name comes from the profile as it was written (the prepared copy has it
         // replaced by the address), the address from the prepared copy — that is what gets dialled.

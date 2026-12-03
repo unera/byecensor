@@ -85,9 +85,12 @@ class TunService : VpnService() {
         tun = null
         val was = State.fd
         State.fd = -1
-        if (was >= 0) {
+        // Closing our descriptor does not close the interface: the kernel was given a duplicate and
+        // keeps the tun alive on its own. That is exactly how the switch came to read "off" while
+        // the whole phone was still tunneled. So the kernel is rebuilt without the tun — its copy
+        // dies with the process — and the system is asked afterwards whether the interface is gone.
+        if (was >= 0 || isUp(this)) {
             ProxyService.State.log("tun: интерфейс закрыт")
-            // the kernel is still configured for a descriptor that no longer exists
             runCatching { ProxyService.reload(this, "tun снят") }
         }
     }
@@ -117,10 +120,31 @@ class TunService : VpnService() {
             val store = Store(context)
             val consent = runCatching { VpnService.prepare(context) }.getOrNull()
             val wanted = store.viaServer && store.tunMode && consent == null
+            val up = isUp(context)
             when {
-                wanted && !State.up -> runCatching { start(context) }
-                !wanted && State.up -> runCatching { stop(context) }
+                wanted && !up -> runCatching { start(context) }
+                !wanted && up -> runCatching { stop(context) }
             }
+        }
+
+        /**
+         * Is the interface really there?
+         *
+         * Our flag is not the answer — see [shut]: the interface outlives our descriptor. The
+         * system knows which VPN networks exist and who owns them, so it is asked instead.
+         */
+        fun isUp(context: Context): Boolean {
+            val manager = context.getSystemService(android.net.ConnectivityManager::class.java)
+                ?: return State.up
+            return runCatching {
+                manager.allNetworks.any { network ->
+                    val capabilities = manager.getNetworkCapabilities(network) ?: return@any false
+                    val vpn = capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)
+                    val mine = android.os.Build.VERSION.SDK_INT < 29 ||
+                        capabilities.ownerUid == android.os.Process.myUid()
+                    vpn && mine
+                }
+            }.getOrDefault(State.up)
         }
 
         fun start(context: Context) {

@@ -591,7 +591,7 @@ class MainActivity : AppCompatActivity() {
         clock.text = if (ready) uptime() else "00:00:00"
         // the tun interface is the one thing the pill has to mention on its own: in tun mode the
         // proxy is up for every app on the phone, and in "vpn не поднят" nothing is tunneled at all
-        val tunUp = TunService.State.up
+        val tunUp = TunService.isUp(this)
         val tunMark = when {
             // with the button off there is no tun by design, and saying so on every glance would
             // only teach the person to ignore this line
@@ -625,11 +625,18 @@ class MainActivity : AppCompatActivity() {
         // the interface is a state, not an event: while both switches say "on" and it is missing,
         // it is brought back by itself instead of waiting for another tap
         val now = System.currentTimeMillis()
-        if (!busy && store.viaServer && store.tunMode && !TunService.State.up &&
+        if (!busy && store.viaServer && store.tunMode && !tunUp &&
             now - lastTunAttempt > 5_000
         ) {
             lastTunAttempt = now
             TunService.reconcile(this)
+        }
+        // the other direction, and the one people notice: the interface is up while the mode says
+        // off. A VPN badge, everything tunneled, and a switch that promises the opposite.
+        if (!busy && !store.tunMode && tunUp && now - lastTunAttempt > 5_000) {
+            lastTunAttempt = now
+            ProxyService.State.log("tun: интерфейс поднят, а режим выключен — снимаю")
+            TunService.stop(this)
         }
         probes.visibility = if (configured) View.VISIBLE else View.GONE
         // the switch keeps its stored position either way; dimming says that right now it decides
