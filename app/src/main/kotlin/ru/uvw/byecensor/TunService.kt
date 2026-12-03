@@ -127,22 +127,67 @@ class TunService : VpnService() {
             }
         }
 
+        /** What the system last told us about our VPN network; maintained by [watch]. */
+        @Volatile private var systemUp = false
+        @Volatile private var watching = false
+
+        /**
+         * Subscribe to the system's own view of our VPN network — once, for the life of the process.
+         *
+         * The interface outlives our descriptor (see [shut]), so our flag cannot be trusted, and
+         * asking the system every second costs a binder round trip each tick for a value that only
+         * changes on two events. A callback gives both events and nothing in between.
+         */
+        fun watch(context: Context) {
+            if (watching) return
+            val manager = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+            val request = android.net.NetworkRequest.Builder()
+                .addTransportType(android.net.NetworkCapabilities.TRANSPORT_VPN)
+                .build()
+            val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) {
+                    systemUp = true
+                    ProxyService.State.log("tun: система показывает VPN")
+                }
+
+                override fun onLost(network: android.net.Network) {
+                    systemUp = false
+                    ProxyService.State.log("tun: система больше не показывает VPN")
+                }
+
+                override fun onCapabilitiesChanged(
+                    network: android.net.Network,
+                    capabilities: android.net.NetworkCapabilities,
+                ) {
+                    systemUp = isOurs(capabilities)
+                }
+            }
+            synchronized(this) {
+                if (watching) return
+                runCatching { manager.registerNetworkCallback(request, callback) }
+                    .onSuccess { watching = true }
+            }
+        }
+
+        private fun isOurs(capabilities: android.net.NetworkCapabilities): Boolean =
+            capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) &&
+                (android.os.Build.VERSION.SDK_INT < 29 ||
+                    capabilities.ownerUid == android.os.Process.myUid())
+
         /**
          * Is the interface really there?
          *
-         * Our flag is not the answer — see [shut]: the interface outlives our descriptor. The
-         * system knows which VPN networks exist and who owns them, so it is asked instead.
+         * While the subscription is live this is a field read — no binder, no allocation, safe to
+         * call from the screen's own tick. The direct query stays as a fallback for the moment
+         * before the subscription is made.
          */
         fun isUp(context: Context): Boolean {
+            if (watching) return systemUp
             val manager = context.getSystemService(android.net.ConnectivityManager::class.java)
                 ?: return State.up
             return runCatching {
                 manager.allNetworks.any { network ->
-                    val capabilities = manager.getNetworkCapabilities(network) ?: return@any false
-                    val vpn = capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)
-                    val mine = android.os.Build.VERSION.SDK_INT < 29 ||
-                        capabilities.ownerUid == android.os.Process.myUid()
-                    vpn && mine
+                    manager.getNetworkCapabilities(network)?.let { isOurs(it) } == true
                 }
             }.getOrDefault(State.up)
         }
