@@ -489,6 +489,9 @@ class SectionActivity : AppCompatActivity() {
         // exactly that, without a text field in between.
         root.addView(Ui.button(this, "Экспортировать маршруты") { exportRouting() })
         root.addView(Ui.button(this, "Импортировать из файла") { importRouting() })
+        // Файл из телеграма не всегда доходит до выбора файла: некоторые прошивки открывают
+        // «Недавние» без проводника. Буфер обмена — путь, который работает всегда.
+        root.addView(Ui.button(this, "Импортировать из буфера") { importRoutingFromClipboard() })
         root.addView(Ui.line(this,
             "Файл — обычный YAML: секции direct и vpn, домены и IP-адреса вперемешку, " +
                 "подсети тоже. Экспорт сразу предлагает, куда его отправить").apply {
@@ -539,14 +542,34 @@ class SectionActivity : AppCompatActivity() {
             .onFailure { toast("некуда отправить файл") }
     }
 
-    /** Let the person pick a file with routing lists, then apply it after showing what is inside. */
+    /**
+     * Let the person pick a file with routing lists.
+     *
+     * `GET_CONTENT` rather than `OPEN_DOCUMENT`: the document picker on some phone builds opens on
+     * "Recent" with no way to reach Downloads, while `GET_CONTENT` asks whatever file browser is
+     * installed — including the one that saved the file in the first place.
+     */
     private fun importRouting() {
-        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+        val pick = Intent(Intent.ACTION_GET_CONTENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
+                "text/*", "application/yaml", "application/x-yaml", "application/octet-stream",
+            ))
         }
-        runCatching { startActivityForResult(pick, REQUEST_ROUTING) }
+        runCatching { startActivityForResult(Intent.createChooser(pick, "Файл маршрутов"), REQUEST_ROUTING) }
             .onFailure { toast("не удалось открыть выбор файла") }
+    }
+
+    /** The same import from the clipboard: the way that works when no file browser is reachable. */
+    private fun importRoutingFromClipboard() {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val text = clipboard.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        if (text.isBlank()) {
+            toast("в буфере пусто")
+            return
+        }
+        confirmRouting(text)
     }
 
     private fun applyRouting(uri: android.net.Uri) {
@@ -557,9 +580,14 @@ class SectionActivity : AppCompatActivity() {
             toast("файл пустой или не читается")
             return
         }
+        confirmRouting(text)
+    }
+
+    /** Show what was found and replace the lists only after the person agrees. */
+    private fun confirmRouting(text: String) {
         val lists = Routing.parse(text)
         if (lists.isEmpty) {
-            toast("в файле нет ни direct, ни vpn — ничего не меняю")
+            toast("в тексте нет ни direct, ни vpn — ничего не меняю")
             return
         }
         AlertDialog.Builder(this)
