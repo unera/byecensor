@@ -570,7 +570,7 @@ class ProxyService : Service() {
             // going into an interface nobody reads, and every app reports "no network" with
             // nothing on the screen explaining why. The interface goes down with the kernel.
             if (!replacing && TunService.State.up) {
-                State.log("ошибка: ядро остановилось — снимаю tun, иначе телефон останется без сети")
+                State.log("ошибка: ядро остановилось — снимаю vpn, иначе телефон останется без сети")
                 runCatching { TunService.stop(this) }
             }
             if (!replacing) notify("Ядро остановилось")
@@ -600,7 +600,7 @@ class ProxyService : Service() {
                 // same black hole, caught in time: an interface with nothing behind it is worse
                 // than no tunnel at all
                 if (TunService.State.up) {
-                    State.log("ошибка: ядро не поднялось — снимаю tun")
+                    State.log("ошибка: ядро не поднялось — снимаю vpn")
                     runCatching { TunService.stop(this) }
                 }
                 notify("Ядро не открыло порт $port")
@@ -780,8 +780,8 @@ class ProxyService : Service() {
         }
         // the whole phone or only the apps pointed at the port: the difference is one word, and
         // it is the one thing the shade should not leave to guesswork
-        val tun = if (TunService.State.up) " · tun" else ""
-        return "${Config.LISTEN}:${store.port} · $where$tun"
+        val vpn = if (TunService.State.up) " · vpn" else ""
+        return "${Config.LISTEN}:${store.port} · $where$vpn"
     }
 
     private fun notification(text: String, viaServer: Boolean = Store(this).viaServer): Notification {

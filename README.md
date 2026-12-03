@@ -15,7 +15,7 @@ The trade is explicit: in that mode only apps that can be configured to use a pr
 That is why the help screen says which apps can and which cannot — Chrome and YouTube have no proxy
 setting of their own at all, and saying otherwise would waste an hour of somebody's evening.
 
-The tun mode is the other half of the bargain, and it is off by default: turn it on and the app asks
+The VPN mode — the tun switch on the main screen — is the other half of the bargain, and it is off by default: turn it on and the app asks
 Android for a VPN interface, so every app on the phone is carried — and the system then shows the
 VPN icon those apps check for. Banks and government services will refuse to work in that mode. See
 [Tun mode](#tun-mode) for what it costs and why it needs a `VpnService`.
@@ -34,7 +34,7 @@ VPN icon those apps check for. Banks and government services will refuse to work
 - two domain lists decide the route: "direct" (always bypass the server) and "always through the
   server" (wins over the first one, so `ru` direct plus `2ip.ru` proxied works as written);
 - a quick settings tile switches between "through the server" and "direct";
-- the three checks — server, proxy, speed — live in one button's menu, next to a "tun mode" switch
+- the three checks — server, proxy, speed — live in one button's menu, next to a "vpn mode" switch
   that turns the app into a real VPN when the whole phone is to be carried, not just the apps that
   can be pointed at a proxy (see Tun mode below for what that costs);
 - counts the traffic it carries: this session on the left of the button, everything since the last
@@ -59,9 +59,9 @@ The kernel is started by a foreground service and reads a config generated on th
 "the port answers", not "a line appeared in the log" — with `loglevel: warning` the kernel never
 announces itself.
 
-## Tun mode
+## VPN mode (tun)
 
-Off by default, and deliberately so. In tun mode the app makes a `VpnService` interface and the
+Off by default, and deliberately so. In VPN mode the app makes a `VpnService` interface and the
 kernel takes its traffic from it, which means two things at once: every app on the phone is carried
 without any proxy settings, and the system reports a VPN — so the apps that refuse to work "with a
 VPN on" refuse again. That is the trade, and it is the person's to make with a switch.

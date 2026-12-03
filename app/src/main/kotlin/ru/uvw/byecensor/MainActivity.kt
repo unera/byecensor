@@ -339,7 +339,7 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(clock)
 
-        // тесты — на строку ниже, мельче. Слева режим tun, справа одна кнопка: три проверки
+        // тесты — на строку ниже, мельче. Слева режим vpn, справа одна кнопка: три проверки
         // спрашивают редко и по одной, а места три квадрата занимали на полстроки
         probes = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -590,14 +590,14 @@ class MainActivity : AppCompatActivity() {
 
         clock.text = if (ready) uptime() else "00:00:00"
         // the tun interface is the one thing the pill has to mention on its own: in tun mode the
-        // proxy is up for every app on the phone, and in "tun не поднят" nothing is tunneled at all
+        // proxy is up for every app on the phone, and in "vpn не поднят" nothing is tunneled at all
         val tunUp = TunService.State.up
         val tunMark = when {
             // with the button off there is no tun by design, and saying so on every glance would
             // only teach the person to ignore this line
             !viaServer -> ""
-            tunUp -> " · tun"
-            store.tunMode -> " · tun не поднят"
+            tunUp -> " · vpn"
+            store.tunMode -> " · vpn не поднят"
             else -> ""
         }
         pill.text = when {
@@ -1148,7 +1148,7 @@ class MainActivity : AppCompatActivity() {
             // подпись — правее переключателя и того же серого, что слово «тест» под кнопкой:
             // это подпись, а не заголовок, и ярче кнопки она быть не должна
             addView(TextView(this@MainActivity).apply {
-                text = "режим tun"
+                text = "режим vpn"
                 textSize = 13f
                 setTextColor(Color.parseColor("#8b8b8b"))
                 setPadding(dp(10), 0, 0, 0)
@@ -1168,7 +1168,7 @@ class MainActivity : AppCompatActivity() {
         store.tunMode = on
         if (!on) {
             TunService.stop(this)
-            result.text = "режим tun выключен"
+            result.text = "режим vpn выключен"
             result.setTextColor(Color.parseColor("#c9c9c9"))
             // taking the interface down restarts the kernel too, and that takes the same seconds
             armTransition()
@@ -1176,7 +1176,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (!store.viaServer) {
             // the switch is a preference: the interface belongs to "через сервер", not to it
-            result.text = "tun поднимется вместе с кнопкой"
+            result.text = "vpn поднимется вместе с кнопкой"
             result.setTextColor(Color.parseColor("#c9c9c9"))
             refresh()
             return
@@ -1202,7 +1202,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         TunService.start(this)
-        pending("поднимаю tun…")
+        pending("поднимаю vpn…")
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -1210,7 +1210,7 @@ class MainActivity : AppCompatActivity() {
         if (requestCode != requestVpn) return
         if (resultCode == RESULT_OK) {
             TunService.start(this)
-            pending("поднимаю tun…")
+            pending("поднимаю vpn…")
             armTransition()
         } else {
             store.tunMode = false
@@ -1308,7 +1308,7 @@ class MainActivity : AppCompatActivity() {
     /**
      * The switch is over — successfully or not.
      *
-     * The "поднимаю tun… 3 с" line under the button is a running counter, and it used to keep
+     * The "поднимаю vpn… 3 с" line under the button is a running counter, and it used to keep
      * counting after the tunnel had already been refused. Whatever went wrong is said once, here,
      * instead of a spinner that never ends.
      */

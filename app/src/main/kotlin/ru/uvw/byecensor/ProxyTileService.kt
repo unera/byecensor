@@ -44,8 +44,8 @@ class ProxyTileService : TileService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = when {
                 !viaServer -> "напрямую"
-                TunService.State.up -> "через ${store.selected()?.title() ?: "сервер"} · tun"
-                store.tunMode -> "через ${store.selected()?.title() ?: "сервер"} · tun не поднят"
+                TunService.State.up -> "через ${store.selected()?.title() ?: "сервер"} · vpn"
+                store.tunMode -> "через ${store.selected()?.title() ?: "сервер"} · vpn не поднят"
                 else -> "через ${store.selected()?.title() ?: "сервер"}"
             }
         }
