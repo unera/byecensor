@@ -112,6 +112,7 @@ class ProxyService : Service() {
             watchHealth()
             watchTraffic()
             watchJournal()
+            if (Store(this).journalServer) JournalServer.start(this)
         }
         started.onFailure { fail(it.message ?: "ядро не запустилось") }
         return started.isSuccess
@@ -331,6 +332,9 @@ class ProxyService : Service() {
             while (true) {
                 Thread.sleep(15_000)
                 runCatching { JournalFile.write(this, State.lines.joinToString("\n")) }
+                // the interface is kept alive from here and not from the screen: a VPN that only
+                // exists while somebody is looking at the app is not a VPN
+                runCatching { TunService.reconcile(this) }
             }
         }.apply { isDaemon = true }
         journalThread?.start()

@@ -642,6 +642,34 @@ class SectionActivity : AppCompatActivity() {
      */
     private fun log() {
         header(title(), R.drawable.ic_refresh) { recreate() }
+        // the local door: a tool on this phone reads the journal over loopback, and the token row
+        // is the only thing a person has to hand over once
+        val store = Store(this)
+        root.addView(Ui.line(this,
+            "локальный журнал: ${if (store.journalServer) "вкл" else "выкл"} · " +
+                "127.0.0.1:${JournalServer.PORT}").apply {
+            setPadding(dp(16), 0, dp(16), dp(6))
+            isClickable = true
+            setOnClickListener {
+                store.journalServer = !store.journalServer
+                if (store.journalServer) {
+                    JournalServer.start(this@SectionActivity)
+                } else {
+                    JournalServer.stop()
+                }
+                toast(if (store.journalServer) "журнал открыт на loopback" else "локальный журнал закрыт")
+                this@SectionActivity.recreate()
+            }
+        })
+        root.addView(Ui.line(this, "токен: ${store.journalToken}").apply {
+            setPadding(dp(16), 0, dp(16), dp(8))
+            isClickable = true
+            setOnClickListener {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("токен журнала", store.journalToken))
+                toast("токен скопирован")
+            }
+        })
         // copying the journal by hand is a chore (long press, clipboard, paste), and a journal
         // nobody sends is a journal nobody reads
         root.addView(Ui.line(this, "поделиться журналом").apply {

@@ -274,6 +274,29 @@ class Store(context: Context) {
         set(value) = prefs.edit().putBoolean("autostart", value).apply()
 
     /**
+     * May the journal be read from a local socket?
+     *
+     * On by default: the door listens on loopback only and asks for the token below, so it tells
+     * nothing to another app that has not been handed that token, and it leaves no files anywhere.
+     * A person who wants no door at all turns it off on the journal screen.
+     */
+    var journalServer: Boolean
+        get() = prefs.getBoolean("journal-server", true)
+        set(value) = prefs.edit().putBoolean("journal-server", value).apply()
+
+    /** The token the local journal door asks for: minted once, then kept. */
+    val journalToken: String
+        get() = prefs.getString("journal-token", null) ?: generateToken().also {
+            prefs.edit().putString("journal-token", it).apply()
+        }
+
+    private fun generateToken(): String {
+        val alphabet = "abcdefghijkmnopqrstuvwxyz253456789"
+        val random = java.security.SecureRandom()
+        return (1..24).map { alphabet[random.nextInt(alphabet.length)] }.joinToString("")
+    }
+
+    /**
      * Something the kernel reads has changed since it started.
      *
      * The screens set this when they save a value; the main screen restarts the kernel once, on
