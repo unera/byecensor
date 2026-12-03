@@ -329,14 +329,23 @@ class ProxyService : Service() {
         // the name is resolved by us and the address is what the client is given. The stored
         // profile keeps the name, so a moved server is followed at the next start.
         val resolved = Mieru.withResolvedAddress(profile) { name ->
-            val address = runCatching {
-                java.net.InetAddress.getAllByName(name)
-                    .sortedBy { it is java.net.Inet6Address }
-                    .firstOrNull()
-                    ?.hostAddress
-            }.getOrNull()
+            // The interface is rebuilt on a network change, so this is exactly the moment when the
+            // resolver has no answer yet. Three tries over a second and a half turn a transient
+            // "not resolved" into a working tunnel; the profile itself is left as it was when even
+            // that fails, and then the client resolves the name on its own.
+            var address: String? = null
+            repeat(3) { attempt ->
+                address = runCatching {
+                    java.net.InetAddress.getAllByName(name)
+                        .sortedBy { it is java.net.Inet6Address }
+                        .firstOrNull()
+                        ?.hostAddress
+                }.getOrNull()
+                if (address == null && attempt < 2) Thread.sleep(500)
+            }
             State.log(
-                if (address != null) "mieru: $name → $address" else "ошибка: mieru не смог разрешить $name",
+                if (address != null) "mieru: $name → $address"
+                else "mieru: $name не разрешился, отдаю профиль как есть",
             )
             address
         }
