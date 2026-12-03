@@ -10,9 +10,10 @@ import java.util.Base64
  * One upstream server, parsed from a share link.
  *
  * The links people paste come from subscription panels: `vless://`, `vmess://` (base64 JSON),
- * `trojan://`, `ss://`. A mieru profile has no link in that family — its own form is the JSON the
- * mieru client reads — so the same parser takes that JSON too, and [MIERU] marks what came out of
- * it: the mieru kernel is a local process this app starts itself, not a server xray dials.
+ * `trojan://`, `ss://`, and mieru's own two — `mierus://` (a plain URL) and `mieru://` (a base64
+ * protobuf client config). A mieru profile also still arrives as the JSON the mieru client reads,
+ * so the same parser takes that too; [MIERU] marks what came out of any of the three: the mieru
+ * kernel is a local process this app starts itself, not a server xray dials.
  *
  * Parsing lives here, pure, so the rules are testable without a phone: what counts as a valid
  * link, what the remark is, which fields each protocol needs.
@@ -175,8 +176,8 @@ data class Server(
                     .encodeToString("$method:$secret".toByteArray())
                 "ss://$credentials@${address()}$remark"
             }
-            // mieru has no share link of its own family here: its editable form is the profile
-            // JSON the client reads, so the editor shows exactly what would be handed to it
+            // the editor still shows the profile JSON: it is the one form every mieru field is
+            // visible in, while [mierusLink] is the short share link for handing to another client
             MIERU -> mieruProfile()
             else -> ""
         }
@@ -206,28 +207,85 @@ data class Server(
             .toString(2)
     }
 
+    /**
+     * The profile back as a `mierus://` share link, for handing to another client.
+     *
+     * The profile carries more than this object models — several ports, mtu, the multiplexing
+     * level — so the link is assembled from the raw profile when there is one. A [Server] put
+     * together from fields alone (not from a pasted profile) still yields a link, with the one
+     * port it knows.
+     */
+    fun mierusLink(): String {
+        val profile = runCatching { JSONObject(raw) }.getOrNull()
+        val user = profile?.optJSONObject("user")
+        val name = user?.optString("name")?.ifBlank { this.user } ?: this.user
+        val password = user?.optString("password")?.ifBlank { secret } ?: secret
+        val profileName = profile?.optString("profileName")?.ifBlank { name } ?: name
+        val host = profile?.optJSONArray("servers")?.optJSONObject(0)?.let {
+            it.optString("ipAddress").ifBlank { it.optString("domainName") }
+        }?.ifBlank { this.host } ?: this.host
+        val bindings = profile?.optJSONArray("servers")?.optJSONObject(0)
+            ?.optJSONArray("portBindings")
+        val pairs = mutableListOf<Pair<String, String>>()
+        if (bindings != null && bindings.length() > 0) {
+            for (i in 0 until bindings.length()) {
+                val binding = bindings.optJSONObject(i) ?: continue
+                val protocol = binding.optString("protocol", "TCP").ifBlank { "TCP" }
+                val port = binding.optInt("port", 0)
+                val range = binding.optString("portRange")
+                if (port > 0) pairs += port.toString() to protocol
+                else if (range.isNotBlank()) pairs += range to protocol
+            }
+        } else {
+            pairs += port.toString() to transport.uppercase()
+        }
+        val query = buildString {
+            for ((index, pair) in pairs.withIndex()) {
+                if (index > 0) append('&')
+                append("port=").append(pair.first)
+                append("&protocol=").append(pair.second)
+            }
+            append("&profile=").append(URLEncoder.encode(profileName, "UTF-8"))
+            val mtu = profile?.optInt("mtu", 0) ?: 0
+            if (mtu > 0) append("&mtu=").append(mtu)
+            val level = profile?.optJSONObject("multiplexing")?.optString("level")
+            if (!level.isNullOrBlank()) append("&multiplexing=").append(level)
+        }
+        return "mierus://$name:$password@$host?$query"
+    }
+
     companion object {
         /** The protocol name of a mieru profile: a local client process, not a wire protocol. */
         const val MIERU = "mieru"
 
-        /** @returns the server, or null when the text is not a link we understand. */
-        fun parse(text: String): Server? {
+        /**
+         * The servers out of one pasted entry: one for a share link, several for a mieru client
+         * config that carries more than one profile.
+         *
+         * This is the list-returning sibling of [parse]; the single [parse] is its first result.
+         */
+        fun parseMany(text: String): List<Server> {
             val link = text.trim()
             return when {
-                link.startsWith("vless://", true) -> parseVless(link)
-                link.startsWith("vmess://", true) -> parseVmess(link)
-                link.startsWith("trojan://", true) -> parseTrojan(link)
-                link.startsWith("ss://", true) -> parseShadowsocks(link)
-                link.startsWith("{") -> parseJson(link).firstOrNull()
-                else -> null
+                link.startsWith("mierus://", true) -> listOfNotNull(parseMierus(link))
+                link.startsWith("mieru://", true) -> parseMieru(link)
+                link.startsWith("vless://", true) -> listOfNotNull(parseVless(link))
+                link.startsWith("vmess://", true) -> listOfNotNull(parseVmess(link))
+                link.startsWith("trojan://", true) -> listOfNotNull(parseTrojan(link))
+                link.startsWith("ss://", true) -> listOfNotNull(parseShadowsocks(link))
+                link.startsWith("{") -> parseJson(link)
+                else -> emptyList()
             }
         }
 
-        /** Every link found in a pasted text: subscription bodies are one link per line. */
+        /** @returns the first server, or null when the text is not a link we understand. */
+        fun parse(text: String): Server? = parseMany(text).firstOrNull()
+
+        /** Every server found in a pasted text: subscription bodies are one link per line. */
         fun parseAll(text: String): List<Server> = text.lineSequence()
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-            .mapNotNull { parse(it) }
+            .flatMap { parseMany(it) }
             .toList()
 
         /**
@@ -362,6 +420,268 @@ data class Server(
             )
         }
 
+        /**
+         * One profile out of a `mierus://` link, or null when it is not one.
+         *
+         * The shape is `mierus://user:password@host?port=…&protocol=…&…`. `port` and `protocol`
+         * repeat as pairs — a server may bind several ports, each with its own protocol — and a
+         * `port` value of `start-end` means a whole range. `profile`, `mtu` and `multiplexing` are
+         * read back; `handshake-mode` and `traffic-pattern` have no place on this screen, and
+         * `traffic-pattern` is a base64 protobuf this app cannot re-serialize, so both are left
+         * out rather than stored half-true.
+         */
+        private fun parseMierus(link: String): Server? {
+            val body = link.removePrefix("mierus://")
+            val (auth, rest) = splitOnce(body, '@') ?: return null
+            val (address, query) = splitOnce(rest, '?') ?: (rest to "")
+            val (name, password) = splitOnce(auth, ':') ?: return null
+            val host = address.trim().removeSurrounding("[", "]")
+            if (name.isBlank() || password.isBlank() || host.isBlank()) return null
+            val params = queryPairs(query)
+            val ports = params.filter { it.first == "port" }.map { it.second }
+            val protocols = params.filter { it.first == "protocol" }.map { it.second }
+            val profileName = params.firstOrNull { it.first == "profile" }?.second ?: name
+            val mtu = params.firstOrNull { it.first == "mtu" }?.second?.toIntOrNull()
+            val multiplexing = params.firstOrNull { it.first == "multiplexing" }?.second
+            val bindings = JSONArray()
+            for (i in 0 until maxOf(ports.size, protocols.size)) {
+                val port = ports.getOrNull(i) ?: continue
+                val protocol = protocols.getOrNull(i)?.uppercase()?.ifBlank { "TCP" } ?: "TCP"
+                val binding = JSONObject()
+                if (port.contains('-')) {
+                    binding.put("portRange", port)
+                } else {
+                    binding.put("port", port.toIntOrNull() ?: continue)
+                }
+                binding.put("protocol", protocol)
+                bindings.put(binding)
+            }
+            if (bindings.length() == 0) return null
+            val profile = JSONObject()
+                .put("profileName", profileName)
+                .put("user", JSONObject().put("name", name).put("password", password))
+                .put(
+                    "servers",
+                    JSONArray().put(
+                        JSONObject().put("ipAddress", host).put("portBindings", bindings),
+                    ),
+                )
+            if (mtu != null && mtu > 0) profile.put("mtu", mtu)
+            if (!multiplexing.isNullOrBlank()) {
+                profile.put("multiplexing", JSONObject().put("level", multiplexing))
+            }
+            return mieruOf(profile)
+        }
+
+        /**
+         * Profiles out of a `mieru://` link: the payload is the base64 of a serialized client
+         * config, and that config may list several profiles.
+         *
+         * A payload that is not base64 or not a protobuf this app understands yields an empty list,
+         * never an exception.
+         */
+        private fun parseMieru(link: String): List<Server> {
+            val payload = link.removePrefix("mieru://")
+            val bytes = runCatching { Base64.getMimeDecoder().decode(payload) }
+                .getOrNull() ?: return emptyList()
+            return runCatching { profilesOf(bytes) }.getOrDefault(emptyList())
+        }
+
+        /** Every profile in a serialized ClientConfig, decoded field by field. */
+        private fun profilesOf(bytes: ByteArray): List<Server> {
+            val profiles = mutableListOf<Server>()
+            val reader = ProtoReader(bytes)
+            while (!reader.done()) {
+                val (field, wire) = reader.tag() ?: break
+                if (field == 1 && wire == 2) {
+                    profileOf(reader.bytes())?.let { profiles += it }
+                } else {
+                    reader.skip(wire)
+                }
+            }
+            return profiles
+        }
+
+        /** One serialized ClientProfile as a [Server], or null when it lacks user or servers. */
+        private fun profileOf(bytes: ByteArray): Server? {
+            val profile = JSONObject()
+            var user: JSONObject? = null
+            val servers = JSONArray()
+            val reader = ProtoReader(bytes)
+            while (!reader.done()) {
+                val (field, wire) = reader.tag() ?: break
+                when {
+                    field == 1 && wire == 2 ->
+                        profile.put("profileName", reader.bytes().toString(Charsets.UTF_8))
+                    field == 2 && wire == 2 -> user = userOf(reader.bytes())
+                    field == 3 && wire == 2 -> endpointOf(reader.bytes())?.let { servers.put(it) }
+                    field == 4 && wire == 0 -> {
+                        val mtu = reader.varint().toInt()
+                        if (mtu > 0) profile.put("mtu", mtu)
+                    }
+                    field == 5 && wire == 2 ->
+                        profile.put("multiplexing", multiplexingOf(reader.bytes()))
+                    field == 6 && wire == 0 -> {
+                        val mode = reader.varint().toInt()
+                        if (mode != 0) profile.put("handshakeMode", handshakeName(mode))
+                    }
+                    // field 7 (trafficPattern) is deliberately skipped: see the note on parseMierus
+                    else -> reader.skip(wire)
+                }
+            }
+            if (user == null || servers.length() == 0) return null
+            profile.put("user", user)
+            profile.put("servers", servers)
+            return mieruOf(profile)
+        }
+
+        private fun userOf(bytes: ByteArray): JSONObject? {
+            val user = JSONObject()
+            val reader = ProtoReader(bytes)
+            while (!reader.done()) {
+                val (field, wire) = reader.tag() ?: break
+                when {
+                    field == 1 && wire == 2 ->
+                        user.put("name", reader.bytes().toString(Charsets.UTF_8))
+                    field == 2 && wire == 2 ->
+                        user.put("password", reader.bytes().toString(Charsets.UTF_8))
+                    // field 3 is the hashed password: it belongs to the server, not to a client
+                    else -> reader.skip(wire)
+                }
+            }
+            return user.optString("name").takeIf { it.isNotBlank() }?.let { user }
+        }
+
+        private fun endpointOf(bytes: ByteArray): JSONObject? {
+            val endpoint = JSONObject()
+            val bindings = JSONArray()
+            val reader = ProtoReader(bytes)
+            while (!reader.done()) {
+                val (field, wire) = reader.tag() ?: break
+                when {
+                    field == 1 && wire == 2 ->
+                        endpoint.put("ipAddress", reader.bytes().toString(Charsets.UTF_8))
+                    field == 2 && wire == 2 ->
+                        endpoint.put("domainName", reader.bytes().toString(Charsets.UTF_8))
+                    field == 3 && wire == 2 -> bindingOf(reader.bytes())?.let { bindings.put(it) }
+                    else -> reader.skip(wire)
+                }
+            }
+            if (bindings.length() == 0) return null
+            endpoint.put("portBindings", bindings)
+            return endpoint
+        }
+
+        private fun bindingOf(bytes: ByteArray): JSONObject? {
+            val binding = JSONObject()
+            var protocol = 2 // TCP: the wire default when the field is absent
+            val reader = ProtoReader(bytes)
+            while (!reader.done()) {
+                val (field, wire) = reader.tag() ?: break
+                when {
+                    field == 1 && wire == 0 -> binding.put("port", reader.varint().toInt())
+                    field == 2 && wire == 0 -> protocol = reader.varint().toInt()
+                    field == 3 && wire == 2 ->
+                        binding.put("portRange", reader.bytes().toString(Charsets.UTF_8))
+                    else -> reader.skip(wire)
+                }
+            }
+            if (!binding.has("port") && !binding.has("portRange")) return null
+            binding.put("protocol", protocolName(protocol))
+            return binding
+        }
+
+        private fun multiplexingOf(bytes: ByteArray): JSONObject {
+            val multiplexing = JSONObject()
+            val reader = ProtoReader(bytes)
+            while (!reader.done()) {
+                val (field, wire) = reader.tag() ?: break
+                when {
+                    field == 1 && wire == 0 ->
+                        multiplexing.put("level", multiplexingName(reader.varint().toInt()))
+                    else -> reader.skip(wire)
+                }
+            }
+            return multiplexing
+        }
+
+        private fun protocolName(value: Int): String = if (value == 1) "UDP" else "TCP"
+
+        private fun multiplexingName(value: Int): String = when (value) {
+            1 -> "MULTIPLEXING_OFF"
+            2 -> "MULTIPLEXING_LOW"
+            3 -> "MULTIPLEXING_MIDDLE"
+            4 -> "MULTIPLEXING_HIGH"
+            else -> "MULTIPLEXING_DEFAULT"
+        }
+
+        private fun handshakeName(value: Int): String = when (value) {
+            1 -> "HANDSHAKE_STANDARD"
+            2 -> "HANDSHAKE_NO_WAIT"
+            else -> "HANDSHAKE_DEFAULT"
+        }
+
+        /**
+         * A tiny protobuf wire-format reader, just enough for a mieru client config.
+         *
+         * mieru share links carry a serialized ClientConfig and there is no protobuf runtime on
+         * the classpath (adding one is not an option), so the handful of fields this app reads is
+         * decoded here. It never throws: truncated or nonsensical input yields defaults and empty
+         * strings, and the caller turns that into "no servers" rather than a crash.
+         */
+        private class ProtoReader(private val data: ByteArray) {
+            private var at = 0
+
+            fun done(): Boolean = at >= data.size
+
+            /** @returns (field number, wire type), or null at the end of the message. */
+            fun tag(): Pair<Int, Int>? {
+                if (done()) return null
+                val key = varint()
+                return (key ushr 3).toInt() to (key and 0x7).toInt()
+            }
+
+            fun varint(): Long {
+                var value = 0L
+                var shift = 0
+                while (at < data.size && shift <= 63) {
+                    val byte = data[at++].toInt() and 0xFF
+                    value = value or ((byte and 0x7F).toLong() shl shift)
+                    if (byte and 0x80 == 0) return value
+                    shift += 7
+                }
+                return value
+            }
+
+            /** The payload of a length-delimited field, clamped to what is actually there. */
+            fun bytes(): ByteArray {
+                val length = varint().toInt()
+                if (length <= 0) return ByteArray(0)
+                val end = minOf(at + length, data.size)
+                val out = data.copyOfRange(at, end)
+                at = end
+                return out
+            }
+
+            fun skip(wire: Int) {
+                when (wire) {
+                    0 -> varint()
+                    1 -> drop(8)
+                    2 -> {
+                        val length = varint().toInt()
+                        if (length > 0) drop(length)
+                    }
+                    5 -> drop(4)
+                    // groups (3 and 4) are not used by this schema
+                    else -> return
+                }
+            }
+
+            private fun drop(n: Int) {
+                at = minOf(at + n, data.size)
+            }
+        }
+
         private fun splitOnce(value: String, marker: Char): Pair<String, String>? {
             val at = value.indexOf(marker)
             if (at < 0) return null
@@ -378,14 +698,16 @@ data class Server(
             return host to port
         }
 
-        private fun queryOf(query: String): Map<String, String> =
+        private fun queryOf(query: String): Map<String, String> = queryPairs(query).toMap()
+
+        private fun queryPairs(query: String): List<Pair<String, String>> =
             // the fragment is the remark, not a parameter: `…#Немецкий узел` must not end up
             // glued to the last value
             query.substringBefore('#').split('&').mapNotNull { pair ->
                 val at = pair.indexOf('=')
                 if (at <= 0) null else pair.substring(0, at) to
                     URLDecoder.decode(pair.substring(at + 1), "UTF-8")
-            }.toMap()
+            }
 
         private fun fragmentOf(value: String): String {
             val at = value.indexOf('#')

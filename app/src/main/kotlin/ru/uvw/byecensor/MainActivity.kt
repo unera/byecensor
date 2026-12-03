@@ -764,6 +764,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         action("Изменить ссылку") { editLink(server) }
+        if (server.protocol == Server.MIERU) {
+            action("Скопировать ссылку mieru") {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("mieru", server.mierusLink()))
+                android.widget.Toast.makeText(
+                    this, "ссылка скопирована", android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
         action("Проверить сервер") {
             pending("проверяю uplink…")
             setProbesBusy(true)

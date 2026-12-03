@@ -624,6 +624,7 @@ class SectionActivity : AppCompatActivity() {
         val labels = buildList {
             if (!active) add("Сделать активным")
             add("Изменить ссылку")
+            if (server.protocol == Server.MIERU) add("Скопировать ссылку mieru")
             add("Забыть")
         }
         AlertDialog.Builder(this)
@@ -635,6 +636,11 @@ class SectionActivity : AppCompatActivity() {
                         render()
                     }
                     "Изменить ссылку" -> LinkEditor.show(this, store, server, onSaved = { render() })
+                    "Скопировать ссылку mieru" -> {
+                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("mieru", server.mierusLink()))
+                        toast("ссылка скопирована")
+                    }
                     else -> forget(server)
                 }
             }
