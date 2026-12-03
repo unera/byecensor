@@ -18,7 +18,7 @@ setting of their own at all, and saying otherwise would waste an hour of somebod
 The VPN mode — the tun switch on the main screen — is the other half of the bargain, and it is off by default: turn it on and the app asks
 Android for a VPN interface, so every app on the phone is carried — and the system then shows the
 VPN icon those apps check for. Banks and government services will refuse to work in that mode. See
-[Tun mode](#tun-mode) for what it costs and why it needs a `VpnService`.
+[VPN mode](#vpn-mode-tun) for what it costs and why it needs a `VpnService`.
 
 ## What it does
 

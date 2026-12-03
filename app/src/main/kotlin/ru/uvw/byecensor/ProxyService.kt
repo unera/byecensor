@@ -294,9 +294,27 @@ class ProxyService : Service() {
         val store = Store(this)
         val server = store.selected()
         val viaServer = store.viaServer && server != null
+        // The mieru profile is prepared once — fields fixed, name resolved — because two things
+        // need the result: the client (which dials the address) and the routing rules that must
+        // keep that address out of the tunnel that leads to it.
+        val mieruProfile = if (viaServer && server != null && server.protocol == Server.MIERU) {
+            runCatching { JSONObject(server.mieruProfile()) }.getOrNull()
+        } else {
+            null
+        }
+        val preparedMieru = mieruProfile?.let { profile ->
+            Mieru.prepare(profile) { name ->
+                // two tries of 1.5 s: this runs right after a network change, when the resolver
+                // sometimes has no answer yet
+                Mieru.resolve(name) ?: Mieru.resolve(name)
+            }.also { prepared ->
+                val (domains, literals) = Mieru.addresses(prepared)
+                State.log("mieru: профиль готов, домены=$domains адреса=$literals")
+            }
+        }
         // the mieru client comes up first: the kernel's outbound is pointed at the door it opens
-        var mieruPort = if (viaServer && server != null && server.protocol == Server.MIERU) {
-            startMieru(server)
+        var mieruPort = if (preparedMieru != null) {
+            startMieru(server!!, preparedMieru)
         } else 0
         // A client that did not open its door (usually because the name did not resolve in the
         // second the network was being rebuilt) leaves the kernel with a dead uplink and the person
@@ -312,12 +330,11 @@ class ProxyService : Service() {
         // the tun descriptor belongs to this process, and the kernel is started by our own C so it
         // can inherit it: Java's launcher hands a child nothing but stdio (measured)
         val tunFd = if (store.tunMode) TunService.State.fd else -1
-        // the mieru server must never travel through the tunnel that leads to it
-        val (ownDomains, ownIps) = if (server?.protocol == Server.MIERU) {
-            server.mieruServerAddresses()
-        } else {
-            emptyList<String>() to emptyList()
-        }
+        // The mieru server must never travel through the tunnel that leads to it. Two sources on
+        // purpose: the name comes from the profile as it was written (the prepared copy has it
+        // replaced by the address), the address from the prepared copy — that is what gets dialled.
+        val ownDomains = mieruProfile?.let { Mieru.addresses(it).first } ?: emptyList()
+        val ownIps = preparedMieru?.let { Mieru.addresses(it).second } ?: emptyList()
         val (certFile, keyFile) = waCertificate()
         val config = Config.build(
             server, FrontPort.kernelPort(store.port), store.user, store.password,
@@ -339,14 +356,14 @@ class ProxyService : Service() {
      * profile the person pasted, with the two loopback ports replaced by ours — a profile that
      * came out of `mieru export config` carries doors of its own, and xray is pointed at this one.
      */
-    private fun startMieru(server: Server): Int {
+    private fun startMieru(server: Server, profile: JSONObject): Int {
         val binary = File(applicationInfo.nativeLibraryDir, "libmieru.so")
         require(binary.exists()) { "в приложении нет клиента mieru (libmieru.so)" }
         stopMieru()
         val (socksPort, rpcPort) = mieruPorts(Store(this).port)
         val cache = File(filesDir, "mieru-cache").apply { mkdirs() }
         val configFile = File(filesDir, "mieru.json")
-            .apply { writeText(mieruConfig(server, socksPort, rpcPort).toString()) }
+            .apply { writeText(mieruConfig(profile, socksPort, rpcPort).toString()) }
         val builder = ProcessBuilder(binary.absolutePath, "run")
         // mieru has no default paths on Android: without HOME it cannot even open its log file,
         // and the profile has to be handed over by path, not by a subcommand
@@ -401,37 +418,9 @@ class ProxyService : Service() {
         return if (open) socksPort else -socksPort
     }
 
-    /** The JSON the mieru client reads: the pasted profile, plus the doors xray and we use. */
-    private fun mieruConfig(server: Server, socksPort: Int, rpcPort: Int): JSONObject {
-        val profile = runCatching { JSONObject(server.mieruProfile()) }.getOrElse {
-            throw IllegalStateException("профиль mieru не разобрался: ${it.message}")
-        }
-        // The client is a Go binary started as a child: on Android it has no working resolver
-        // (names live in netd, not in /etc/resolv.conf), so a profile with a domain connects to
-        // nothing while the same profile with an address works. Measured by the person using it,
-        // repeatedly. So the name is resolved by us, with Android's resolver, and the client gets
-        // the address. Retries are there because this runs right after a network change, when the
-        // resolver has no answer yet; if it never answers, the profile goes as it was and the
-        // client tries on its own.
-        val resolved = Mieru.withResolvedAddress(profile) { name ->
-            var address: String? = null
-            repeat(4) { attempt ->
-                address = runCatching {
-                    java.net.InetAddress.getAllByName(name)
-                        .sortedBy { it is java.net.Inet6Address }
-                        .firstOrNull()
-                        ?.hostAddress
-                }.getOrNull()
-                if (address == null && attempt < 3) Thread.sleep(500)
-            }
-            State.log(
-                if (address != null) "mieru: $name → $address"
-                else "mieru: $name не разрешился, отдаю профиль как есть",
-            )
-            address
-        }
-        return Mieru.clientConfig(resolved, socksPort, rpcPort)
-    }
+    /** The JSON the mieru client reads: the prepared profile, plus the doors xray and we use. */
+    private fun mieruConfig(profile: JSONObject, socksPort: Int, rpcPort: Int): JSONObject =
+        Mieru.clientConfig(profile, socksPort, rpcPort)
 
     private fun stopMieru() {
         mieru?.let { proc ->

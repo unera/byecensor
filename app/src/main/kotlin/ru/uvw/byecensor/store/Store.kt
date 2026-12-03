@@ -109,9 +109,18 @@ class Store(context: Context) {
      */
     fun replace(old: Server, edited: Server) {
         val wasSelected = prefs.getString("selected", null) == old.id
-        servers = ServerList.replace(servers, old, edited)
-        if (wasSelected || prefs.getString("selected", null) == null) {
-            prefs.edit().putString("selected", edited.id).apply()
+        val replaced = ServerList.replace(servers, old, edited)
+        servers = replaced
+        // The edit may have changed the signature into one that already existed, in which case the
+        // list keeps the surviving entry and not necessarily this object. Selecting the edited id
+        // blindly would leave the app with a selection that no longer exists — and `selected()`
+        // silently falls back to the first server, which looks like "the choice jumped".
+        val survivor = replaced.firstOrNull { it.id == edited.id }
+            ?: replaced.firstOrNull { ServerList.signature(it) == ServerList.signature(edited) }
+        if (wasSelected && survivor != null) {
+            prefs.edit().putString("selected", survivor.id).apply()
+        } else if (prefs.getString("selected", null) == null && replaced.isNotEmpty()) {
+            prefs.edit().putString("selected", replaced.first().id).apply()
         }
     }
 
