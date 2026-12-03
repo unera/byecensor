@@ -303,6 +303,9 @@ class ProxyService : Service() {
         builder.redirectErrorStream(true)
         val proc = builder.start()
         mieru = proc
+        // the numbers matter when the port does not answer: without them the next reader has to
+        // guess which door the client was told to open
+        State.log("mieru: старт, socks=$socksPort rpc=$rpcPort")
         Thread {
             runCatching {
                 proc.inputStream.bufferedReader().forEachLine { line ->
@@ -315,7 +318,9 @@ class ProxyService : Service() {
                 }
             }
             if (mieru === proc) mieru = null
-            if (!replacing) State.log("mieru: клиент остановился")
+            State.log(
+                "mieru: клиент остановился (код ${runCatching { proc.waitFor() }.getOrDefault(-999)})",
+            )
         }.apply { isDaemon = true; start() }
 
         // The kernel is started right after this, and a client that has not opened its door yet
@@ -332,7 +337,12 @@ class ProxyService : Service() {
             }.getOrDefault(false)
             if (!open) Thread.sleep(100)
         }
-        if (!open) State.log("mieru: клиент не открыл порт $socksPort за 5 секунд")
+        if (!open) {
+            State.log(
+                "mieru: клиент не открыл порт $socksPort за 5 секунд " +
+                    "(процесс ${if (proc.isAlive) "жив" else "умер"})",
+            )
+        }
         return socksPort
     }
 
