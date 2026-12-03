@@ -24,6 +24,10 @@ import ru.uvw.byecensor.store.Store
  * parser accepts and which the local client is handed as is.
  *
  * Shared by both screens that list servers: one implementation, so the two cannot drift apart.
+ *
+ * The save callback is the only optional parameter, on purpose: with a second one after it a
+ * trailing lambda bound to that one instead, and the screen was never told to redraw — which looked
+ * exactly like "renaming does not save".
  */
 object LinkEditor {
     fun show(
@@ -31,7 +35,6 @@ object LinkEditor {
         store: Store,
         server: Server,
         onSaved: (Server) -> Unit = {},
-        onFailed: (String) -> Unit = {},
     ) {
         val input = EditText(context).apply {
             setText(server.link())

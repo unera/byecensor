@@ -632,7 +632,7 @@ class SectionActivity : AppCompatActivity() {
                         store.select(server)
                         render()
                     }
-                    "Изменить ссылку" -> LinkEditor.show(this, store, server) { render() }
+                    "Изменить ссылку" -> LinkEditor.show(this, store, server, onSaved = { render() })
                     else -> forget(server)
                 }
             }
