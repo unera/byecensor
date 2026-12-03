@@ -325,31 +325,11 @@ class ProxyService : Service() {
         val profile = runCatching { JSONObject(server.mieruProfile()) }.getOrElse {
             throw IllegalStateException("профиль mieru не разобрался: ${it.message}")
         }
-        // The client cannot resolve names on Android (a Go child has no working resolver here), so
-        // the name is resolved by us and the address is what the client is given. The stored
-        // profile keeps the name, so a moved server is followed at the next start.
-        val resolved = Mieru.withResolvedAddress(profile) { name ->
-            // The interface is rebuilt on a network change, so this is exactly the moment when the
-            // resolver has no answer yet. Three tries over a second and a half turn a transient
-            // "not resolved" into a working tunnel; the profile itself is left as it was when even
-            // that fails, and then the client resolves the name on its own.
-            var address: String? = null
-            repeat(3) { attempt ->
-                address = runCatching {
-                    java.net.InetAddress.getAllByName(name)
-                        .sortedBy { it is java.net.Inet6Address }
-                        .firstOrNull()
-                        ?.hostAddress
-                }.getOrNull()
-                if (address == null && attempt < 2) Thread.sleep(500)
-            }
-            State.log(
-                if (address != null) "mieru: $name → $address"
-                else "mieru: $name не разрешился, отдаю профиль как есть",
-            )
-            address
-        }
-        return Mieru.clientConfig(resolved, socksPort, rpcPort)
+        // The client resolves its own server name, and does it well — measured twice: a profile
+        // with a domain works while the app's own resolver, called at the same moment, does not.
+        // The app used to resolve the name "to help" and only added a failure mode; all it does now
+        // is fix the ipAddress/domainName mix-up (see logic/Mieru).
+        return Mieru.clientConfig(profile, socksPort, rpcPort)
     }
 
     private fun stopMieru() {
