@@ -69,6 +69,13 @@ class MainActivity : AppCompatActivity() {
     private var lastRestartAt = 0L
     /** Переключатель tun: его приходится возвращать назад, когда система не дала разрешение. */
     private var tunSwitch: Toggle? = null
+    /** Пока идёт переключение, кнопка занята: рестарт ядра занимает секунды, а не мгновение. */
+    private lateinit var spinner: android.widget.ProgressBar
+    private var transitionArmed = false
+    private var transitionArmedAt = 0L
+    private var transitionUntil = 0L
+    /** Сколько ждать рестарта ядра, прежде чем вернуть кнопке право нажатия. */
+    private val transitionMs = 15_000L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -350,9 +357,25 @@ class MainActivity : AppCompatActivity() {
 
         button = ImageView(this).apply {
             isClickable = true
-            background = rounded(Color.parseColor("#161616"), 26f)
             setPadding(dp(26), dp(26), dp(26), dp(26))
             setOnClickListener { buttonPressed() }
+        }
+
+        // The button's own place, with a spinner behind it. Switching modes rebuilds the kernel and
+        // takes seconds; a button that keeps accepting taps during that window turned one press
+        // into three, and the last of them undid the first.
+        spinner = android.widget.ProgressBar(this).apply {
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(
+                Color.parseColor("#4f8fe0"),
+            )
+            visibility = View.GONE
+        }
+        val buttonHolder = FrameLayout(this).apply {
+            // the square belongs to the holder, not to the icon: the icon disappears while a switch
+            // is under way, and an empty spot where the button was looks like a bug
+            background = rounded(Color.parseColor("#161616"), 26f)
+            addView(button, FrameLayout.LayoutParams(dp(110), dp(110)))
+            addView(spinner, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.CENTER))
         }
 
         // трафик — по бокам от кнопки, где его видно не отрывая глаз от состояния: слева то,
@@ -370,7 +393,7 @@ class MainActivity : AppCompatActivity() {
         val sessionColumn = trafficColumn("сессия")
         sessionTraffic = sessionColumn
         trafficRow.addView(sessionColumn.view, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        trafficRow.addView(button, LinearLayout.LayoutParams(dp(110), dp(110)))
+        trafficRow.addView(buttonHolder, LinearLayout.LayoutParams(dp(110), dp(110)))
         val totalColumn = trafficColumn("всего")
         totalTraffic = totalColumn
         totalColumn.view.setOnLongClickListener {
@@ -541,6 +564,12 @@ class MainActivity : AppCompatActivity() {
         val ready = ProxyService.State.ready
 
         val viaServer = store.viaServer
+        // while the kernel is being rebuilt the button is busy: the spinner says so, and the tap
+        // that would otherwise arrive in the middle of it is refused
+        val busy = transitioning()
+        button.isEnabled = !busy
+        button.alpha = if (busy) 0f else 1f
+        spinner.visibility = if (busy) View.VISIBLE else View.GONE
         button.setImageResource(
             when {
                 !configured -> R.drawable.ic_alert
@@ -571,6 +600,7 @@ class MainActivity : AppCompatActivity() {
         }
         pill.text = when {
             !configured -> "нет конфигурации · напрямую"
+            busy -> "Переключаю…"
             !viaServer -> if (ready) "Напрямую$tunMark" else "Поднимаю прокси…"
             ready -> "Соединено$tunMark"
             running -> "Запущено, ждём соединения…"
@@ -629,6 +659,8 @@ class MainActivity : AppCompatActivity() {
                 if (ProxyService.State.running) {
                     runCatching { ProxyService.reload(this@MainActivity) }
                     result.text = "переключаю на ${server.title()}…"
+                    // a different server is a rebuild like any other: the button waits it out
+                    armTransition()
                 }
                 refresh()
             }
@@ -738,7 +770,10 @@ class MainActivity : AppCompatActivity() {
         } else if (!active) {
             action("Сделать активным") {
                 store.select(server)
-                if (running) runCatching { ProxyService.reload(this) }
+                if (running) {
+                    runCatching { ProxyService.reload(this) }
+                    armTransition()
+                }
                 refresh()
             }
         }
@@ -838,8 +873,8 @@ class MainActivity : AppCompatActivity() {
 
     /** Download the configured file through the tunnel and report the rate. */
     private fun testSpeed() {
-        if (!ProxyService.State.running) {
-            result.text = "прокси не запущен"
+        if (!proxyAnswers()) {
+            result.text = "прокси на ${store.port} не отвечает"
             return
         }
         pending("измеряю скорость…")
@@ -890,6 +925,18 @@ class MainActivity : AppCompatActivity() {
         }.apply { isDaemon = true }.start()
     }
 
+    /**
+     * Is the local proxy actually there — asked of the port, not of a flag in memory.
+     *
+     * The flag belongs to whatever service instance this process happens to hold, and it lies in
+     * both directions: a kernel left over from a killed process serves traffic while the flag says
+     * nothing is running (the tun mode made that easy to see), and a flag set right before the
+     * kernel dies says the opposite. The port is the only thing that knows. The flag still
+     * short-circuits the happy path, so the common case costs nothing.
+     */
+    private fun proxyAnswers(): Boolean =
+        ProxyService.State.running || Probe.portOpen(store.port, timeoutMs = 700)
+
     /** Does traffic come out of the other end, over HTTPS. */
     /** One run at a time: a second press cancels the right to display the first one's result. */
     private var probeRun = 0
@@ -915,8 +962,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun testProxy() {
-        if (!ProxyService.State.running) {
-            result.text = "прокси не запущен"
+        if (!proxyAnswers()) {
+            result.text = "прокси на ${store.port} не отвечает"
             return
         }
         pending("проверяю прокси…")
@@ -1032,6 +1079,8 @@ class MainActivity : AppCompatActivity() {
             TunService.stop(this)
             result.text = "режим tun выключен"
             result.setTextColor(Color.parseColor("#c9c9c9"))
+            // taking the interface down restarts the kernel too, and that takes the same seconds
+            armTransition()
             return
         }
         if (!store.viaServer) {
@@ -1071,6 +1120,7 @@ class MainActivity : AppCompatActivity() {
         if (resultCode == RESULT_OK) {
             TunService.start(this)
             pending("поднимаю tun…")
+            armTransition()
         } else {
             store.tunMode = false
             tunSwitch?.setChecked(false)
@@ -1120,6 +1170,10 @@ class MainActivity : AppCompatActivity() {
      * and "hand it to the network as is", and the kernel is restarted with the other config.
      */
     private fun buttonPressed() {
+        if (transitioning()) {
+            result.text = "ещё не переключилось: подожди, пока крутилка остановится"
+            return
+        }
         if (store.servers.isEmpty()) {
             result.text = "жду ссылку в буфере обмена"
             addFromClipboard()
@@ -1143,7 +1197,41 @@ class MainActivity : AppCompatActivity() {
             runCatching { ProxyService.restart(this) }
         }
         pending(if (store.viaServer) "включаю сервер…" else "переключаю напрямую…")
+        armTransition()
         button.postDelayed({ refresh() }, 600)
+    }
+
+    /**
+     * Mark the start of a switch that rebuilds the kernel.
+     *
+     * The switch itself is a couple of lines of state, but making it true takes the service a few
+     * seconds: the old kernel is stopped, the new one is started, and only then does the port
+     * answer again. During that window the button is a spinner, and a tap on it is refused instead
+     * of queued — pressing three times out of doubt used to end on the third press, which undid
+     * the first two.
+     */
+    private fun armTransition() {
+        transitionArmed = true
+        transitionArmedAt = System.currentTimeMillis()
+        transitionUntil = transitionArmedAt + transitionMs
+        refresh()
+    }
+
+    /** Is a switch still under way? Self-clearing: ready, or a timeout, ends it. */
+    private fun transitioning(): Boolean {
+        if (!transitionArmed) return false
+        val now = System.currentTimeMillis()
+        if (now >= transitionUntil) {
+            transitionArmed = false
+            return false
+        }
+        // "ready" means the port answered. The grace period covers the moment between the tap and
+        // the service picking the change up, when ready is still true from the previous kernel.
+        if (ProxyService.State.ready && now - transitionArmedAt > 1_200) {
+            transitionArmed = false
+            return false
+        }
+        return true
     }
 
     private fun addFromClipboard() {
