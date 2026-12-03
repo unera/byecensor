@@ -177,19 +177,34 @@ class TunService : VpnService() {
         /**
          * Is the interface really there?
          *
-         * While the subscription is live this is a field read — no binder, no allocation, safe to
-         * call from the screen's own tick. The direct query stays as a fallback for the moment
-         * before the subscription is made.
+         * Our own record is the answer: the process holds the interface while [tun] is open, and
+         * since [shut] rebuilds the kernel (which is what actually drops the interface) the record
+         * stays honest.
+         *
+         * The system is not asked here on purpose. We exclude our own app from the tunnel — it
+         * carries the uplink, so it must not be tunneled itself — and an excluded app is not shown
+         * the VPN network it is excluded from: the callback below never fires for our own tunnel,
+         * and a direct query answers "no VPN" while the phone is fully tunneled. That is exactly
+         * how the pill came to say "vpn не поднят" over a working tunnel.
          */
-        fun isUp(context: Context): Boolean {
-            if (watching) return systemUp
-            val manager = context.getSystemService(android.net.ConnectivityManager::class.java)
-                ?: return State.up
-            return runCatching {
+        fun isUp(context: Context): Boolean = State.up || systemUp
+
+        /**
+         * Ask the system once — not on a timer — whether an interface of ours is still there.
+         *
+         * Used after a teardown: the kernel may keep a duplicate of the descriptor for a moment,
+         * and that is the one case where our own record can be wrong.
+         */
+        fun verifyGone(context: Context) {
+            val manager = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+            val still = runCatching {
                 manager.allNetworks.any { network ->
                     manager.getNetworkCapabilities(network)?.let { isOurs(it) } == true
                 }
-            }.getOrDefault(State.up)
+            }.getOrDefault(false)
+            if (!still) return
+            ProxyService.State.log("tun: интерфейс всё ещё поднят — снимаю ещё раз")
+            stop(context)
         }
 
         fun start(context: Context) {

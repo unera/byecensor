@@ -637,6 +637,9 @@ class MainActivity : AppCompatActivity() {
             lastTunAttempt = now
             ProxyService.State.log("tun: интерфейс поднят, а режим выключен — снимаю")
             TunService.stop(this)
+            // one direct question after the teardown, not a poll: the kernel may hold a duplicate
+            // of the descriptor for a moment, and the interface dies with it
+            button.postDelayed({ TunService.verifyGone(this) }, 3_000)
         }
         probes.visibility = if (configured) View.VISIBLE else View.GONE
         // the switch keeps its stored position either way; dimming says that right now it decides

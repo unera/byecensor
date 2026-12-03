@@ -158,6 +158,11 @@ class ProxyService : Service() {
         runCatching {
             getSystemService(ConnectivityManager::class.java)?.bindProcessToNetwork(null)
         }
+        // A tun left over from a killed instance is invisible to this process (we are excluded from
+        // our own VPN, so the system does not show it to us) and would keep the whole phone
+        // tunneled with the switch off. One direct question at startup, and only when the mode says
+        // there should be no tunnel at all — never on a timer.
+        if (!Store(this).tunMode) runCatching { TunService.verifyGone(this) }
         // a kernel left over from a killed app instance still holds the ports, and the new one
         // then binds nothing while the old one serves a config nobody remembers. This is the one
         // moment when a stray can be told apart from a restart in flight.
