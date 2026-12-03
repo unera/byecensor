@@ -38,6 +38,13 @@ jobs:
       - name: Fetch the mieru client
         run: ./scripts/fetch-mieru.sh
 
+      # Five kilobytes of C: clearing close-on-exec on the tun descriptor. Without it the kernel
+      # is started with a descriptor number that means nothing on Android.
+      - name: Build the fd helper
+        run: |
+          export ANDROID_HOME="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          ./scripts/build-fdpass.sh
+
       - name: Cache Gradle
         uses: actions/cache@v4
         with:

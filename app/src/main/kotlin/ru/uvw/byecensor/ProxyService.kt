@@ -210,17 +210,26 @@ class ProxyService : Service() {
         } else 0
         // the tun descriptor belongs to this process, so the kernel can simply be told its number
         val tunFd = if (store.tunMode) TunService.State.fd else -1
+        // …but only after it is made inheritable: Java marks descriptors close-on-exec, and without
+        // this the kernel is started with a number that points at nothing ("bad file descriptor")
+        val useTun = tunFd >= 0 && FdClear.clear(tunFd)
+        if (tunFd >= 0 && !useTun) {
+            State.error = "дескриптор tun не наследуется — туннель выключен"
+            State.log("tun: ${State.error}")
+            // an interface nobody reads is worse than no interface: the phone would lose the network
+            runCatching { TunService.stop(this) }
+        }
         val (certFile, keyFile) = waCertificate()
         val config = Config.build(
             server, FrontPort.kernelPort(store.port), store.user, store.password,
             store.directDomains, store.proxyDomains, viaServer,
             if (store.httpPort > 0) FrontPort.kernelPort(store.httpPort) else 0,
             store.waChatPort, store.waMediaPort, certFile, keyFile, store.muxEnabled,
-            Traffic.API_PORT, mieruPort, tunFd >= 0,
+            Traffic.API_PORT, mieruPort, useTun,
         )
         State.totalUp = store.trafficUp
         State.totalDown = store.trafficDown
-        startKernel(config.toString(), tunFd)
+        startKernel(config.toString(), if (useTun) tunFd else -1)
     }
 
     /**
@@ -359,7 +368,8 @@ class ProxyService : Service() {
         val builder = ProcessBuilder(binary.absolutePath, "run", "-c", configFile.absolutePath)
         builder.environment()["XRAY_LOCATION_ASSET"] = assets.absolutePath
         // the kernel takes the tun interface by descriptor, not by name: on Android the interface
-        // is the app's own, and only a process the app started can inherit it
+        // is the app's own, and only a process the app started can inherit it. The descriptor has
+        // already had its close-on-exec flag cleared by the caller (see FdClear).
         if (tunFd >= 0) builder.environment()["XRAY_TUN_FD"] = tunFd.toString()
         builder.redirectErrorStream(true)
         val proc = builder.start()

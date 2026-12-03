@@ -31,6 +31,10 @@ unzip -l "$APK" 2>/dev/null | grep -q 'lib/arm64-v8a/libxray.so' \
 unzip -l "$APK" 2>/dev/null | grep -q 'lib/arm64-v8a/libmieru.so' \
   || fail "в APK нет lib/arm64-v8a/libmieru.so — собрано без scripts/fetch-mieru.sh"
 
+# 1в. Мелочь в 5 КБ, без которой tun-режим не работает: снятие close-on-exec с дескриптора.
+unzip -l "$APK" 2>/dev/null | grep -q 'lib/arm64-v8a/libfdpass.so' \
+  || fail "в APK нет lib/arm64-v8a/libfdpass.so — собрано без scripts/build-fdpass.sh"
+
 # 2. Гео-данные: без них Xray поднимается, но правила direct/proxy не работают.
 for asset in geoip.dat geosite.dat; do
   unzip -l "$APK" 2>/dev/null | grep -q "assets/$asset" \

@@ -18,6 +18,13 @@ require(kernel.exists()) {
     "нет ядра: запустите scripts/fetch-core.sh (ожидается ${kernel.absolutePath})"
 }
 
+// Без этой мелочи tun-режим не работает вовсе: Java помечает дескрипторы close-on-exec, и ядро
+// получает номер, за которым ничего нет. Собирается scripts/build-fdpass.sh (нужен NDK).
+val fdpass = file("src/main/jniLibs/arm64-v8a/libfdpass.so")
+require(fdpass.exists()) {
+    "нет libfdpass.so: запустите scripts/build-fdpass.sh (ожидается ${fdpass.absolutePath})"
+}
+
 android {
     namespace = "ru.uvw.byecensor"
     compileSdk = 34
@@ -26,8 +33,8 @@ android {
         applicationId = "ru.uvw.byecensor"
         minSdk = 33
         targetSdk = 34
-        versionCode = 88
-        versionName = "0.14.1"
+        versionCode = 89
+        versionName = "0.15.0"
         // только arm64: ядро Xray собрано под него, и держать в APK чужие архитектуры незачем
         ndk { abiFilters += listOf("arm64-v8a") }
     }
