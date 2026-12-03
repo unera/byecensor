@@ -485,7 +485,10 @@ class ProxyService : Service() {
             server == null -> "напрямую, сервер не выбран"
             else -> "через ${server.title()}"
         }
-        return "${Config.LISTEN}:${store.port} · $where"
+        // the whole phone or only the apps pointed at the port: the difference is one word, and
+        // it is the one thing the shade should not leave to guesswork
+        val tun = if (TunService.State.up) " · tun" else ""
+        return "${Config.LISTEN}:${store.port} · $where$tun"
     }
 
     private fun notification(text: String, viaServer: Boolean = Store(this).viaServer): Notification {

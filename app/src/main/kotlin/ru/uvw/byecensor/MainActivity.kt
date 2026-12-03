@@ -135,13 +135,9 @@ class MainActivity : AppCompatActivity() {
         // прокси живёт всегда: приложение открыто — значит локальный порт уже слушает, и
         // приложениям не нужно ждать, пока человек нажмёт что-то
         if (!ProxyService.State.running) ProxyService.start(this)
-        // a VpnService does not outlive the app process: when the mode is on and the permission is
-        // already granted, the interface comes back on its own, without asking anything again
-        if (store.tunMode && !TunService.State.up &&
-            runCatching { android.net.VpnService.prepare(this) }.getOrNull() == null
-        ) {
-            TunService.start(this)
-        }
+        // a VpnService does not outlive the app process: the interface comes back on its own when
+        // both switches say so, and goes away when either of them stopped saying it
+        TunService.reconcile(this)
         // на входе в экран — свежие цифры, а не те, что были на прошлом тике
         if (ProxyService.State.running) ProxyService.pollTraffic(this)
         if (store.configDirty) {
@@ -566,6 +562,9 @@ class MainActivity : AppCompatActivity() {
         // proxy is up for every app on the phone, and in "tun не поднят" nothing is tunneled at all
         val tunUp = TunService.State.up
         val tunMark = when {
+            // with the button off there is no tun by design, and saying so on every glance would
+            // only teach the person to ignore this line
+            !viaServer -> ""
             tunUp -> " · tun"
             store.tunMode -> " · tun не поднят"
             else -> ""
@@ -585,6 +584,9 @@ class MainActivity : AppCompatActivity() {
             },
         )
         probes.visibility = if (configured) View.VISIBLE else View.GONE
+        // the switch keeps its stored position either way; dimming says that right now it decides
+        // nothing, because the whole-phone carrying it is about only happens through the server
+        tunSwitch?.alpha = if (viaServer) 1f else 0.55f
         sessionTraffic?.set(ProxyService.State.sessionDown, ProxyService.State.sessionUp)
         totalTraffic?.set(ProxyService.State.totalDown, ProxyService.State.totalUp)
         refreshConfigs()
@@ -1032,6 +1034,24 @@ class MainActivity : AppCompatActivity() {
             result.setTextColor(Color.parseColor("#c9c9c9"))
             return
         }
+        if (!store.viaServer) {
+            // the switch is a preference: the interface belongs to "через сервер", not to it
+            result.text = "tun поднимется вместе с кнопкой"
+            result.setTextColor(Color.parseColor("#c9c9c9"))
+            refresh()
+            return
+        }
+        ensureTun()
+    }
+
+    /**
+     * Raise the tun interface, asking the system for the right to make one the first time.
+     *
+     * One path for every way the interface can be wanted — the switch, the big button, the return
+     * to this screen — so a missing permission is asked for once and never silently bypassed.
+     */
+    private fun ensureTun() {
+        if (TunService.State.up) return
         val consent = runCatching { android.net.VpnService.prepare(this) }.getOrNull()
         if (consent != null) {
             runCatching { startActivityForResult(consent, requestVpn) }.onFailure {
@@ -1106,6 +1126,13 @@ class MainActivity : AppCompatActivity() {
             return
         }
         store.viaServer = !store.viaServer
+        // the tun preference only decides how "через сервер" is carried: with the button off the
+        // interface goes down, so the system stops showing a VPN that carries nothing
+        if (store.viaServer) {
+            if (store.tunMode) ensureTun()
+        } else {
+            TunService.stop(this)
+        }
         // A reload only replaces a kernel that exists. When the port does not answer there is
         // nothing to replace, and asking politely produced a button that did nothing at all.
         if (ProxyService.State.running && kernelAlive) {

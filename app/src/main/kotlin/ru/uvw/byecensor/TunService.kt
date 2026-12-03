@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
+import ru.uvw.byecensor.store.Store
 
 /**
  * The tun mode: a real VpnService, and the reason this app can replace a full tunnel client.
@@ -98,6 +99,24 @@ class TunService : VpnService() {
         private const val TUN_ADDRESS_V6 = "fd00::2"
         const val ACTION_START = "ru.uvw.byecensor.TUN_START"
         const val ACTION_STOP = "ru.uvw.byecensor.TUN_STOP"
+
+        /**
+         * Keep the interface in step with the two switches that decide it.
+         *
+         * The tun switch is a preference, not a command: it says "when the big button is on, carry
+         * the whole phone". The interface itself only exists while both are true, because a VPN
+         * that is up while the app is "direct" shows a system VPN badge and carries nothing —
+         * which is a lie told in the status bar. Every place that flips either switch calls this.
+         */
+        fun reconcile(context: Context) {
+            val store = Store(context)
+            val consent = runCatching { VpnService.prepare(context) }.getOrNull()
+            val wanted = store.viaServer && store.tunMode && consent == null
+            when {
+                wanted && !State.up -> runCatching { start(context) }
+                !wanted && State.up -> runCatching { stop(context) }
+            }
+        }
 
         fun start(context: Context) {
             context.startService(

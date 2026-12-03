@@ -28,6 +28,9 @@ class BootReceiver : BroadcastReceiver() {
         val store = Store(context)
         if (!store.autostart || store.servers.isEmpty()) return
         val started = runCatching { ProxyService.start(context) }
+        // the tun interface belongs to the same decision: with autostart on and the switch set to
+        // tun, the phone comes up carried, not half-carried
+        if (started.isSuccess) runCatching { TunService.reconcile(context) }
         started.onFailure { error ->
             val reason = error.message ?: error.javaClass.simpleName
             ProxyService.State.log("автозапуск (${intent.action}): $reason")

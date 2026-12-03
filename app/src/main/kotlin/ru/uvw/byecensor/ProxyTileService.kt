@@ -26,6 +26,8 @@ class ProxyTileService : TileService() {
         // one command that rebuilds the kernel: stopping and starting separately races with
         // ourselves and leaves the proxy down
         runCatching { ProxyService.reload(this) }
+        // the tile switches the same thing the big button does, and the tun interface follows it
+        TunService.reconcile(this)
         paint()
     }
 
@@ -42,6 +44,8 @@ class ProxyTileService : TileService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = when {
                 !viaServer -> "напрямую"
+                TunService.State.up -> "через ${store.selected()?.title() ?: "сервер"} · tun"
+                store.tunMode -> "через ${store.selected()?.title() ?: "сервер"} · tun не поднят"
                 else -> "через ${store.selected()?.title() ?: "сервер"}"
             }
         }
