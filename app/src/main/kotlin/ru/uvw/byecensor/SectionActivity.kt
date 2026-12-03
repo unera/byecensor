@@ -623,6 +623,15 @@ class SectionActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#9a9a9a"))
             setTypeface(android.graphics.Typeface.MONOSPACE)
             setPadding(dp(12), dp(12), dp(12), dp(12))
+            setTextIsSelectable(true)
+            // a journal is only useful if it can leave the phone: a long press puts the whole
+            // thing on the clipboard, and from there it goes into a message instead of a photo
+            setOnLongClickListener {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("журнал", this.text.toString()))
+                toast("журнал скопирован")
+                true
+            }
         }
         val scroller = ScrollView(this).apply {
             addView(text)

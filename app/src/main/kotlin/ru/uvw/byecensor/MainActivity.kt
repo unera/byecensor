@@ -873,13 +873,15 @@ class MainActivity : AppCompatActivity() {
 
     /** Download the configured file through the tunnel and report the rate. */
     private fun testSpeed() {
-        if (!proxyAnswers()) {
-            result.text = "прокси на ${store.port} не отвечает"
-            return
-        }
         pending("измеряю скорость…")
         setProbesBusy(true)
         Thread {
+            if (!proxyAnswers()) {
+                runOnUiThread {
+                    showResult(Probe.Result(false, "прокси на ${store.port} не отвечает — смотри журнал"))
+                }
+                return@Thread
+            }
             val answer = Probe.speed(store.speedUrl, store.port, store.user, store.password)
             runOnUiThread {
                 showResult(answer)
@@ -933,6 +935,8 @@ class MainActivity : AppCompatActivity() {
      * nothing is running (the tun mode made that easy to see), and a flag set right before the
      * kernel dies says the opposite. The port is the only thing that knows. The flag still
      * short-circuits the happy path, so the common case costs nothing.
+     *
+     * Only ever called from a worker thread: the fallback is a real socket.
      */
     private fun proxyAnswers(): Boolean =
         ProxyService.State.running || Probe.portOpen(store.port, timeoutMs = 700)
@@ -962,10 +966,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun testProxy() {
-        if (!proxyAnswers()) {
-            result.text = "прокси на ${store.port} не отвечает"
-            return
-        }
         pending("проверяю прокси…")
         setProbesBusy(true)
         val run = startProbeRun()
@@ -977,6 +977,16 @@ class MainActivity : AppCompatActivity() {
             }
         }, 20_000)
         Thread {
+            // asked from this thread, not from the screen: a socket on the UI thread is
+            // NetworkOnMainThreadException, and that is a crash rather than a failed test
+            if (!proxyAnswers()) {
+                runOnUiThread {
+                    if (finishProbeRun(run)) {
+                        showResult(Probe.Result(false, "прокси на ${store.port} не отвечает — смотри журнал"))
+                    }
+                }
+                return@Thread
+            }
             val answer = try {
                 // 8 seconds per attempt: the whole run has to stay short enough to wait through
                 Probe.proxy(store.port, store.user, store.password, timeoutMs = 8000)
