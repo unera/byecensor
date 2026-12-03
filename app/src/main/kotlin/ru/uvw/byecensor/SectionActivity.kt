@@ -333,6 +333,37 @@ class SectionActivity : AppCompatActivity() {
                 saved()
             }
         })
+        // The journal's own door: a tool on this phone asks it for the log over loopback. Off by
+        // giving it port 0; without the right token the door answers "forbidden" and nothing else.
+        root.addView(Ui.title(this, "Доступ к журналу").apply {
+            setPadding(dp(24), dp(18), dp(24), dp(4))
+        })
+        root.addView(valueRow("Порт журнала", store.journalPort.toString()) { value ->
+            val port = value.toIntOrNull()
+            if (port == null || (port != 0 && port !in 1024..65535)) {
+                toast("0 — выключить, иначе порт от 1024 до 65535")
+            } else {
+                store.journalPort = port
+                restartJournal()
+                saved()
+            }
+        })
+        root.addView(valueRow("Токен журнала", store.journalToken) { value ->
+            if (value.length < 8) {
+                toast("токен короче 8 символов — такой подберут")
+            } else {
+                store.journalToken = value
+                restartJournal()
+                saved()
+            }
+        })
+        root.addView(Ui.line(this,
+            "Журнал доступен только с этого телефона: http://127.0.0.1:${store.journalPort}/" +
+                "journal?token=<токен>. 0 в порту закрывает дверь совсем. Токен — то, что " +
+                "отличает инструмент от любого другого приложения на телефоне").apply {
+            setPadding(dp(28), dp(2), dp(28), dp(6))
+        })
+
         root.addView(Ui.line(this,
             "WhatsApp умеет ходить через собственный прокси-сервер. Впиши порт чата и порт медиа " +
                 "(0 — выключено), а в самом WhatsApp укажи хост 127.0.0.1 и эти порты: " +
@@ -642,47 +673,6 @@ class SectionActivity : AppCompatActivity() {
      */
     private fun log() {
         header(title(), R.drawable.ic_refresh) { recreate() }
-        // the local door: a tool on this phone reads the journal over loopback, and the token row
-        // is the only thing a person has to hand over once
-        val store = Store(this)
-        root.addView(Ui.line(this,
-            "локальный журнал: ${if (store.journalServer) "вкл" else "выкл"} · " +
-                "127.0.0.1:${JournalServer.PORT}").apply {
-            setPadding(dp(16), 0, dp(16), dp(6))
-            isClickable = true
-            setOnClickListener {
-                store.journalServer = !store.journalServer
-                if (store.journalServer) {
-                    JournalServer.start(this@SectionActivity)
-                } else {
-                    JournalServer.stop()
-                }
-                toast(if (store.journalServer) "журнал открыт на loopback" else "локальный журнал закрыт")
-                this@SectionActivity.recreate()
-            }
-        })
-        root.addView(Ui.line(this, "токен: ${store.journalToken}").apply {
-            setPadding(dp(16), 0, dp(16), dp(8))
-            isClickable = true
-            setOnClickListener {
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("токен журнала", store.journalToken))
-                toast("токен скопирован")
-            }
-        })
-        // copying the journal by hand is a chore (long press, clipboard, paste), and a journal
-        // nobody sends is a journal nobody reads
-        root.addView(Ui.line(this, "поделиться журналом").apply {
-            setTextColor(Color.parseColor("#4f8fe0"))
-            setPadding(dp(16), 0, dp(16), dp(10))
-            isClickable = true
-            setOnClickListener {
-                val lines = ProxyService.State.lines.joinToString("\n").ifBlank { "журнал пуст" }
-                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_TEXT, lines)
-                runCatching { startActivity(Intent.createChooser(send, "журнал")) }
-            }
-        })
         val lines = ProxyService.State.lines.takeLast(400)
         val text = TextView(this).apply {
             this.text = coloured(lines)
@@ -793,6 +783,12 @@ class SectionActivity : AppCompatActivity() {
         card.addView(Ui.line(this, current, mono = true))
         card.setOnClickListener { edit(name, current, done) }
         return card
+    }
+
+    /** Apply a changed port or token without waiting for the service to restart. */
+    private fun restartJournal() {
+        JournalServer.stop()
+        runCatching { JournalServer.start(this, store.journalPort) }
     }
 
     private fun edit(name: String, current: String, done: (String) -> Unit) {

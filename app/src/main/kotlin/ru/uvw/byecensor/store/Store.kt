@@ -274,21 +274,22 @@ class Store(context: Context) {
         set(value) = prefs.edit().putBoolean("autostart", value).apply()
 
     /**
-     * May the journal be read from a local socket?
+     * The port the journal door listens on, or 0 when there is no door.
      *
-     * On by default: the door listens on loopback only and asks for the token below, so it tells
-     * nothing to another app that has not been handed that token, and it leaves no files anywhere.
-     * A person who wants no door at all turns it off on the journal screen.
+     * Loopback only, so the port says more about the app than about the phone: 11099 is next to the
+     * proxy's own 1099 and does not collide with it. The door asks for the token below, so a port
+     * alone is not an invitation.
      */
-    var journalServer: Boolean
-        get() = prefs.getBoolean("journal-server", true)
-        set(value) = prefs.edit().putBoolean("journal-server", value).apply()
+    var journalPort: Int
+        get() = prefs.getInt("journal-port", 11099)
+        set(value) = prefs.edit().putInt("journal-port", value).apply()
 
-    /** The token the local journal door asks for: minted once, then kept. */
-    val journalToken: String
+    /** The token the local journal door asks for: minted once, then kept until edited. */
+    var journalToken: String
         get() = prefs.getString("journal-token", null) ?: generateToken().also {
             prefs.edit().putString("journal-token", it).apply()
         }
+        set(value) = prefs.edit().putString("journal-token", value.trim()).apply()
 
     private fun generateToken(): String {
         val alphabet = "abcdefghijkmnopqrstuvwxyz253456789"

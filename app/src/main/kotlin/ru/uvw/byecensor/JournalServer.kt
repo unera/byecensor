@@ -7,7 +7,6 @@ import java.io.InputStreamReader
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * The journal over a local socket, for a tool on the same phone.
@@ -24,39 +23,62 @@ import java.util.concurrent.CopyOnWriteArrayList
  * server.
  */
 object JournalServer {
-    /** Where the door listens. Loopback only, next to the proxy's own ports. */
-    const val PORT = 11099
-
     private var server: ServerSocket? = null
     private var thread: Thread? = null
-    private val recent = CopyOnWriteArrayList<String>()
+    private var boundPort = 0
 
-    fun start(context: Context) {
-        if (server != null) return
-        val token = Store(context).journalToken
-        val socket = runCatching {
-            ServerSocket().apply {
-                reuseAddress = true
-                bind(java.net.InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT))
-            }
-        }.getOrElse {
-            ProxyService.State.log("ошибка: локальный журнал не слушает порт $PORT (${it.message})")
+    /**
+     * Open the door on [port], or leave it closed when the port is 0.
+     *
+     * Repeated calls are cheap and idempotent: the settings screen and the service both ask for the
+     * door, and a port that is already serving the same number is left alone. Changing the number
+     * closes the old door first — and waits for it, because a listening socket that is merely
+     * `close()`d can still hold the port for a moment, which is where "Address already in use"
+     * came from when the door was switched off and on again.
+     */
+    fun start(context: Context, port: Int) {
+        if (port <= 0) {
+            stop()
             return
         }
-        server = socket
-        ProxyService.State.log("журнал доступен на 127.0.0.1:$PORT?token=…")
-        thread = Thread {
-            while (!socket.isClosed) {
-                val client = runCatching { socket.accept() }.getOrNull() ?: break
-                Thread { answer(client, token) }.apply { isDaemon = true }.start()
-            }
-        }.apply { isDaemon = true }
-        thread?.start()
+        if (server != null && boundPort == port) return
+        stop()
+        val token = Store(context).journalToken
+        var lastError: Throwable? = null
+        repeat(3) { attempt ->
+            val socket = runCatching {
+                ServerSocket().apply {
+                    reuseAddress = true
+                    bind(java.net.InetSocketAddress(InetAddress.getByName("127.0.0.1"), port))
+                }
+            }.getOrElse {
+                lastError = it
+                Thread.sleep(200L * (attempt + 1))
+                null
+            } ?: return@repeat
+            server = socket
+            boundPort = port
+            ProxyService.State.log("журнал доступен на 127.0.0.1:$port?token=…")
+            thread = Thread {
+                while (!socket.isClosed) {
+                    val client = runCatching { socket.accept() }.getOrNull() ?: break
+                    Thread { answer(client, token) }.apply { isDaemon = true }.start()
+                }
+            }.apply { isDaemon = true }
+            thread?.start()
+            return
+        }
+        boundPort = 0
+        ProxyService.State.log("ошибка: локальный журнал не слушает порт $port (${lastError?.message})")
     }
 
     fun stop() {
         runCatching { server?.close() }
         server = null
+        boundPort = 0
+        // the accept thread wakes up on the closed socket; waiting for it means the descriptor is
+        // really gone before the next bind asks for the same number
+        runCatching { thread?.join(500) }
         thread = null
     }
 
