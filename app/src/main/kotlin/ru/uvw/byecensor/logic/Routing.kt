@@ -31,20 +31,81 @@ object Routing {
         val isEmpty: Boolean get() = direct.isEmpty() && vpn.isEmpty()
     }
 
-    private val IPV4 = Regex("""^\d{1,3}(\.\d{1,3}){3}(/\d{1,2})?$""")
-    private val IPV6 = Regex("""^[0-9a-fA-F:]+(/\d{1,3})?$""")
+    private val IPV4_LIKE = Regex("""^\d{1,3}(\.\d{1,3}){3}(/\d{1,3})?$""")
 
-    /** True when the entry is an address or a subnet rather than a name. */
+    /**
+     * True when the entry is a valid address or subnet.
+     *
+     * Shape is not enough: `999.1.1.1` and `1.2.3.4/33` look like addresses, but the kernel refuses
+     * a rule with an invalid CIDR outright — the whole config fails and the proxy is dead. One bad
+     * line in an imported file would cost a person their internet, so validity is checked here and
+     * invalid entries are dropped with a warning rather than passed on.
+     */
     fun isAddress(value: String): Boolean {
         val trimmed = value.trim()
-        return IPV4.matches(trimmed) || (trimmed.contains(':') && IPV6.matches(trimmed))
+        if (trimmed.isEmpty()) return false
+        val slash = trimmed.indexOf('/')
+        val address = if (slash >= 0) trimmed.substring(0, slash) else trimmed
+        val prefix = if (slash >= 0) trimmed.substring(slash + 1).toIntOrNull() else null
+        if (slash >= 0 && (prefix == null || prefix < 0)) return false
+        return if (address.contains(':')) isValidIpv6(address) && (prefix == null || prefix <= 128)
+        else isValidIpv4(address) && (prefix == null || prefix <= 32)
+    }
+
+    /**
+     * Entries that look like an address but are not one.
+     *
+     * The import screen shows these to the person: silently dropping a line somebody typed is how
+     * "the routing ignores my entry" starts.
+     */
+    fun rejected(values: List<String>): List<String> = values.map { it.trim() }
+        .filter { it.isNotBlank() }
+        .filter { it.contains(':') || IPV4_LIKE.matches(it) }
+        .filter { !isAddress(it) }
+        .distinct()
+
+    private fun isValidIpv4(value: String): Boolean {
+        val parts = value.split('.')
+        if (parts.size != 4) return false
+        return parts.all { part ->
+            part.isNotEmpty() && part.length <= 3 && part.all { it.isDigit() } &&
+                part.toInt() in 0..255
+        }
+    }
+
+    /**
+     * IPv6 without a resolver: an address literal never needs DNS, and asking the system to parse
+     * it would block the thread that rebuilds the kernel.
+     */
+    private fun isValidIpv6(value: String): Boolean {
+        if (!value.contains(':')) return false
+        if (!value.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }) {
+            return false
+        }
+        val halves = value.split("::")
+        if (halves.size > 2) return false
+        val groups = halves.flatMap { it.split(':').filter { group -> group.isNotEmpty() } }
+        if (groups.isEmpty()) return value == "::"
+        if (halves.size == 2) {
+            // "::" stands for at least one group of zeroes
+            if (groups.size > 7) return false
+        } else if (groups.size != 8) {
+            return false
+        }
+        return groups.all { group ->
+            group.length <= 4 && group.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' } ||
+                // a trailing dotted quad is allowed in the last group
+                group.contains('.') && isValidIpv4(group)
+        }
     }
 
     /** Split one list into what the kernel wants: names and addresses are different fields. */
     fun split(values: List<String>): Pair<List<String>, List<String>> {
         val names = mutableListOf<String>()
         val addresses = mutableListOf<String>()
+        val broken = rejected(values).toSet()
         for (value in values.map { it.trim() }.filter { it.isNotBlank() }.distinct()) {
+            if (value in broken) continue
             if (isAddress(value)) addresses.add(value) else names.add(value)
         }
         return names to addresses
@@ -61,15 +122,21 @@ object Routing {
         val direct = LinkedHashSet<String>()
         val vpn = LinkedHashSet<String>()
         var current: MutableSet<String>? = null
-        for (raw in text.lineSequence()) {
+        // A file written by Notepad or saved from a chat often starts with a byte order mark, and
+        // `trim()` does not remove it: the first header would be unrecognised and its whole section
+        // silently lost.
+        for (raw in text.removePrefix("\uFEFF").lineSequence()) {
             val line = raw.substringBefore('#').trim()
             if (line.isEmpty()) continue
             val header = line.removeSuffix(":").trim().removeSurrounding("[", "]").lowercase()
+            // only known names start a section: `example.com:` or `2001:db8::` are entries that
+            // happen to end with a colon, and treating them as headers swallowed them and
+            // everything after them
             if (line.endsWith(":") || (line.startsWith("[") && line.endsWith("]"))) {
-                current = when (header) {
-                    "direct", "напрямую", "directly" -> direct
-                    "vpn", "proxy", "через прокси", "through" -> vpn
-                    else -> null
+                when (header) {
+                    "direct", "напрямую", "directly" -> current = direct
+                    "vpn", "proxy", "через прокси", "through" -> current = vpn
+                    else -> current?.add(line.removeSuffix(":"))
                 }
                 continue
             }

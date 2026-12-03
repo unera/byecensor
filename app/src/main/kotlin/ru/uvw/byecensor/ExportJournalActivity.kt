@@ -41,7 +41,9 @@ class ExportJournalActivity : Activity() {
             return
         }
         // the same door exports the routing lists: `byecensor://routing?path=…` writes the YAML
-        val what = intent.data?.host ?: param("what").ifBlank { "journal" }
+        // only the two doors this activity knows; anything else is not a request we serve
+        val what = (intent.data?.host ?: param("what").ifBlank { "journal" })
+            .takeIf { it == "journal" || it == "routing" } ?: "journal"
         val text = if (what == "routing") {
             ru.uvw.byecensor.logic.Routing.format(store.directDomains, store.proxyDomains)
         } else {

@@ -81,6 +81,55 @@ class RoutingTest {
     }
 
     @Test
+    fun `an invalid address is not passed to the kernel`() {
+        // a rule with an invalid CIDR makes the kernel refuse the whole config: one bad line in an
+        // imported list would cost the person their proxy
+        assertTrue(!Routing.isAddress("999.1.1.1"))
+        assertTrue(!Routing.isAddress("1.2.3.4/33"))
+        assertTrue(!Routing.isAddress(":::/64"))
+        assertTrue(!Routing.isAddress("1:2:3:4:5:6:7:8:9"))
+        assertTrue(!Routing.isAddress("2001:db8::/129"))
+        assertEquals(listOf("999.1.1.1", "1.2.3.4/33"), Routing.rejected(listOf("999.1.1.1", "1.2.3.4/33", "ya.ru")))
+
+        val (names, addresses) = Routing.split(listOf("ya.ru", "999.1.1.1", "1.2.3.4/33", "10.0.0.0/8"))
+        assertEquals(listOf("ya.ru"), names)
+        assertEquals(listOf("10.0.0.0/8"), addresses)
+    }
+
+    @Test
+    fun `a file with a byte order mark keeps its sections`() {
+        val withBom = "\uFEFFdirect:\r\n  - www.ru\r\nvpn:\r\n  - ya.ru\r\n"
+        val lists = Routing.parse(withBom)
+        assertEquals(listOf("www.ru"), lists.direct)
+        assertEquals(listOf("ya.ru"), lists.vpn)
+    }
+
+    @Test
+    fun `a colon in an entry does not turn it into a section`() {
+        val lists = Routing.parse(
+            """
+            direct:
+              - example.com
+              - 2001:db8::1
+              2ip.ru:
+            """.trimIndent(),
+        )
+        assertEquals(listOf("example.com", "2001:db8::1", "2ip.ru"), lists.direct)
+    }
+
+    @Test
+    fun `an address on both lists is proxied first`() {
+        val config = Config.build(
+            server, 1099, "u", "p",
+            directDomains = listOf("1.2.3.4"),
+            proxyDomains = listOf("1.2.3.4"),
+        )
+        val rules = config.getJSONObject("routing").getJSONArray("rules")
+        val tags = (0 until rules.length()).map { rules.getJSONObject(it).optString("outboundTag") }
+        assertEquals(listOf("proxy", "direct"), tags)
+    }
+
+    @Test
     fun `an empty list produces no rule at all`() {
         val config = Config.build(server, 1099, "u", "p", viaServer = true)
         val rules = config.getJSONObject("routing").getJSONArray("rules")

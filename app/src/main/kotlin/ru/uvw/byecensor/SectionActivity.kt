@@ -574,7 +574,17 @@ class SectionActivity : AppCompatActivity() {
 
     private fun applyRouting(uri: android.net.Uri) {
         val text = runCatching {
-            contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
+                // a routing list is kilobytes; a limit keeps a wrong file from eating the heap
+                val buffer = CharArray(512 * 1024)
+                var length = 0
+                while (length < buffer.size) {
+                    val read = reader.read(buffer, length, buffer.size - length)
+                    if (read <= 0) break
+                    length += read
+                }
+                String(buffer, 0, length)
+            }
         }.getOrNull()
         if (text.isNullOrBlank()) {
             toast("файл пустой или не читается")
@@ -590,12 +600,23 @@ class SectionActivity : AppCompatActivity() {
             toast("в тексте нет ни direct, ни vpn — ничего не меняю")
             return
         }
+        val rejected = Routing.rejected(lists.direct + lists.vpn)
+        val cleared = buildList {
+            if (lists.direct.isEmpty()) add("список «Напрямую»")
+            if (lists.vpn.isEmpty()) add("список «Через прокси»")
+        }
+        val message = buildString {
+            append("Напрямую: ").append(lists.direct.size).append('\n')
+            append("Через прокси: ").append(lists.vpn.size).append("\n\n")
+            append("Текущие списки будут заменены")
+            if (cleared.isNotEmpty()) append(", а ").append(cleared.joinToString(" и ")).append(" — очищен")
+            if (rejected.isNotEmpty()) {
+                append("\n\nПропущено как некорректные: ").append(rejected.joinToString(", "))
+            }
+        }
         AlertDialog.Builder(this)
             .setTitle("Импортировать маршруты?")
-            .setMessage(
-                "Напрямую: ${lists.direct.size}\nЧерез прокси: ${lists.vpn.size}\n\n" +
-                    "Текущие списки будут заменены",
-            )
+            .setMessage(message)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton("Импортировать") { _, _ ->
                 store.directDomains = lists.direct
