@@ -32,14 +32,15 @@ class ExportJournalActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val store = Store(this)
-        val token = intent.getStringExtra("token").orEmpty()
+        // a URI carries the same parameters as the extras: some callers can only open links
+        val token = param("token")
         if (token.isEmpty() ||
             !MessageDigest.isEqual(token.toByteArray(), store.journalToken.toByteArray())
         ) {
             finishWith(RESULT_CANCELED, null, "токен журнала не совпал")
             return
         }
-        val onlyApp = intent.getStringExtra("only") == "app"
+        val onlyApp = param("only") == "app"
         val lines = if (onlyApp) ProxyService.State.own else ProxyService.State.lines
         val text = lines.joinToString("\n").ifBlank { "журнал пуст" }
 
@@ -52,9 +53,13 @@ class ExportJournalActivity : Activity() {
         finishWith(RESULT_OK, written, null)
     }
 
+    /** A parameter from the URI query when the call is a link, otherwise from the extras. */
+    private fun param(name: String): String =
+        intent.data?.getQueryParameter(name) ?: intent.getStringExtra(name).orEmpty()
+
     /** `path` wins when it points under Download; otherwise the folder and the name are used. */
     private fun destination(): Pair<String, String> {
-        val path = intent.getStringExtra("path")?.trim().orEmpty()
+        val path = param("path").trim()
         val prefix = "/storage/emulated/0/Download/"
         if (path.startsWith(prefix) && path.length > prefix.length) {
             val relative = path.removePrefix(prefix)
@@ -62,9 +67,9 @@ class ExportJournalActivity : Activity() {
             val name = relative.substringAfterLast('/')
             if (name.isNotBlank()) return folder to name
         }
-        val folder = intent.getStringExtra("folder")?.trim().takeUnless { it.isNullOrBlank() }
+        val folder = param("folder").trim().takeUnless { it.isNullOrBlank() }
             ?: "ByeCensor"
-        val name = intent.getStringExtra("name")?.trim().takeUnless { it.isNullOrBlank() }
+        val name = param("name").trim().takeUnless { it.isNullOrBlank() }
             ?: "byecensor-journal.txt"
         return folder to name
     }

@@ -215,6 +215,14 @@ class ProxyService : Service() {
                 // a handover between Wi-Fi and mobile data can report two changes in a row; one
                 // restart is enough for both
                 if (System.currentTimeMillis() - lastNetworkRestart < 3_000) return
+                // A fresh kernel does not need a restart for a network it was started on: Android
+                // reports the current network as "available" the moment a callback is registered,
+                // and that used to rebuild the kernel once right after every start — a restart
+                // nobody asked for, which looked exactly like a bug.
+                if (System.currentTimeMillis() - State.startedAt < 10_000) {
+                    State.log("сеть доступна, но ядро только запущено — перезапуск не нужен")
+                    return
+                }
                 lastNetworkRestart = System.currentTimeMillis()
                 State.log("сеть сменилась: перезапускаю ядро")
                 rebuilds.execute { replaceKernel() }

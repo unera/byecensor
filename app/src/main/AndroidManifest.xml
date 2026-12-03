@@ -100,6 +100,14 @@
                 <action android:name="ru.uvw.byecensor.EXPORT_JOURNAL" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!-- второй вход: ссылка byecensor://journal?token=…&path=… — так вызывают те,
+                 кто умеет открывать URI, но не умеет запускать произвольные действия -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="byecensor" android:host="journal" />
+            </intent-filter>
         </activity>
 
         <!-- Режим tun: единственный способ получить на Android tun-устройство — VpnService,
