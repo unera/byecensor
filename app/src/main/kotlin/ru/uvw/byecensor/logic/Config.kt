@@ -164,6 +164,11 @@ object Config {
         }
         outbounds.put(JSONObject().put("tag", "direct").put("protocol", "freedom"))
         outbounds.put(JSONObject().put("tag", "block").put("protocol", "blackhole"))
+        // the resolver the tunnel's own DNS questions are handed to: a TCP one, because UDP
+        // through a proxy is the first thing to break and a broken resolver looks like "no internet"
+        if (tun && viaServer) {
+            outbounds.put(JSONObject().put("tag", "dns-out").put("protocol", "dns"))
+        }
 
         val rules = JSONArray()
         // the API door answers from the kernel itself; without this rule the kernel has nowhere
@@ -185,7 +190,7 @@ object Config {
                 rules.put(JSONObject().put("type", "field")
                     .put("inboundTag", JSONArray().put("tun"))
                     .put("port", "53")
-                    .put("outboundTag", "proxy"))
+                    .put("outboundTag", "dns-out"))
             }
             // "always through the server" comes first: rules are read top to bottom, and a name on
             // both lists means the person wanted it proxied, not spared
@@ -218,6 +223,20 @@ object Config {
             .put("inbounds", inbounds)
             .put("outbounds", outbounds)
             .put("routing", JSONObject().put("domainStrategy", "IPIfNonMatch").put("rules", rules))
+
+        // DNS over HTTPS, and through the proxy like everything else: plain UDP:53 to a foreign
+        // resolver fails on a lot of servers, and a resolver that answers directly tells the
+        // provider every name the phone asked for. `local` means "resolve the resolver's own name
+        // with the address, not through this DNS".
+        if (tun && viaServer) {
+            root.put("dns", JSONObject().put("servers", JSONArray()
+                .put("https+local://1.1.1.1/dns-query")
+                .put("https+local://8.8.8.8/dns-query")
+                // plain DNS over TCP as the last resort: a DoH endpoint can itself be blocked on
+                // the far side, and TCP goes through a proxy that drops UDP without complaint
+                .put("tcp://1.1.1.1")
+                .put("tcp://8.8.8.8")))
+        }
 
         if (apiPort > 0) {
             // the counters are off until they are asked for, and they are asked for in "system":

@@ -150,6 +150,16 @@ class MieruTest {
             .map { rules.getJSONObject(it) }
             .firstOrNull { it.optString("port") == "53" }
         assertNotNull(dns)
-        assertEquals("proxy", dns!!.getString("outboundTag"))
+        // a resolver reached over TCP through the proxy: UDP:53 is the first thing a server blocks,
+        // and a question answered directly would name every site the phone visited
+        assertEquals("dns-out", dns!!.getString("outboundTag"))
+        assertEquals(
+            "dns",
+            config.getJSONArray("outbounds").getJSONObject(3).getString("protocol"),
+        )
+        assertEquals(
+            "https+local://1.1.1.1/dns-query",
+            config.getJSONObject("dns").getJSONArray("servers").getString(0),
+        )
     }
 }

@@ -384,6 +384,13 @@ class ProxyService : Service() {
             // the kernel is gone: say so, unless we are the ones who replaced it
             State.running = false
             State.ready = false
+            // A tun interface whose kernel is gone is a black hole: the phone's traffic keeps
+            // going into an interface nobody reads, and every app reports "no network" with
+            // nothing on the screen explaining why. The interface goes down with the kernel.
+            if (!replacing && TunService.State.up) {
+                State.log("tun: ядро остановилось — снимаю интерфейс, иначе телефон останется без сети")
+                runCatching { TunService.stop(this) }
+            }
             if (!replacing) notify("Ядро остановилось")
         }.apply { isDaemon = true; start() }
 
@@ -407,6 +414,12 @@ class ProxyService : Service() {
             if (process === proc && !State.ready) {
                 State.error = "ядро не открыло порт $port за 15 секунд"
                 State.log("ошибка: ${State.error}")
+                // same black hole, caught in time: an interface with nothing behind it is worse
+                // than no tunnel at all
+                if (TunService.State.up) {
+                    State.log("tun: ядро не поднялось — снимаю интерфейс")
+                    runCatching { TunService.stop(this) }
+                }
                 notify("Ядро не открыло порт $port")
             }
         }.apply { isDaemon = true; start() }
