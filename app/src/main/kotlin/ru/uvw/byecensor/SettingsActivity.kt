@@ -19,6 +19,8 @@ import ru.uvw.byecensor.store.Store
  */
 class SettingsActivity : AppCompatActivity() {
     private lateinit var store: Store
+    /** Сколько серверов было на экране: меню живёт в фоне, а список меняется на других экранах. */
+    private var shownServers = -1
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,8 +83,22 @@ class SettingsActivity : AppCompatActivity() {
             "routing",
         ))
         root.addView(section("Подписка", store.subscription.ifBlank { "не задана" }, "subscription"))
-        root.addView(section("Серверы", if (store.servers.isEmpty()) "пусто" else "${store.servers.size} шт.", "servers"))
+        shownServers = store.servers.size
+        root.addView(section("Серверы", if (shownServers == 0) "пусто" else "$shownServers шт.", "servers"))
         root.addView(section("Журнал ядра", "строки, которые сказал ядро", "log"))
+    }
+
+    /**
+     * Rebuild the menu when the list behind it changed.
+     *
+     * The count is written once, when the screen is built; adding or forgetting a server on another
+     * screen while this one waits in the background left "2 шт." over a list of four. Coming back
+     * is the moment to notice.
+     */
+    override fun onResume() {
+        super.onResume()
+        val now = Store(this).servers.size
+        if (shownServers >= 0 && now != shownServers) recreate()
     }
 
     /** Что показать в меню про обновления: расписание, и не ждёт ли установки скачанное. */

@@ -3,6 +3,7 @@ package ru.uvw.byecensor.store
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import ru.uvw.byecensor.ProxyService
 import ru.uvw.byecensor.logic.Config
 import ru.uvw.byecensor.logic.Server
 import ru.uvw.byecensor.logic.Updater
@@ -31,7 +32,7 @@ class Store(context: Context) {
         get() {
             val raw = prefs.getString("servers", null) ?: return emptyList()
             val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
-            return (0 until array.length()).mapNotNull { index ->
+            val parsed = (0 until array.length()).mapNotNull { index ->
                 val item = array.optJSONObject(index) ?: return@mapNotNull null
                 Server(
                     id = item.optString("id"),
@@ -52,6 +53,8 @@ class Store(context: Context) {
                     raw = item.optString("raw"),
                 )
             }
+            // duplicates already written stay duplicates otherwise: the list heals on read
+            return parsed.distinctBy { signature(it) }
         }
         set(value) {
             val array = JSONArray()
@@ -77,6 +80,19 @@ class Store(context: Context) {
             prefs.edit().putString("servers", array.toString()).apply()
         }
 
+    /**
+     * What makes two entries the same server.
+     *
+     * Not the id: the id is derived from the name as well, so renaming a profile used to produce a
+     * second entry for the same server — and a rename that "did not save" was in fact a rename that
+     * saved next to the original. The signature is the endpoint and the credentials, which is what
+     * a person means by "the same server".
+     */
+    private fun signature(server: Server): String = listOf(
+        server.protocol, server.host, server.port.toString(), server.user, server.secret,
+        server.transport,
+    ).joinToString("|")
+
     /** @returns the chosen server, or the first one when the stored choice is gone. */
     fun selected(): Server? {
         val id = prefs.getString("selected", null)
@@ -93,12 +109,13 @@ class Store(context: Context) {
      */
     fun add(servers: List<Server>): Int {
         val known = this.servers.toMutableList()
-        val ids = known.map { it.id }.toMutableSet()
+        val signatures = known.map { signature(it) }.toMutableSet()
         var added = 0
         for (server in servers) {
-            if (ids.add(server.id)) {
+            if (signatures.add(signature(server))) {
                 known.add(server)
                 added++
+                ProxyService.State.log("добавлен профиль: ${server.title()} (${server.protocol})")
             }
         }
         if (added > 0) this.servers = known
@@ -112,10 +129,24 @@ class Store(context: Context) {
      * chosen server that silently stops being chosen because its link was fixed is a bad surprise.
      */
     fun replace(old: Server, edited: Server) {
-        servers = servers.map { if (it.id == old.id) edited else it }
-        if (prefs.getString("selected", null) == old.id) {
+        val list = servers.toMutableList()
+        // by id first, then by what the entry actually is: a rename changes the id, and matching
+        // on the id alone left the original behind under its old name
+        val index = list.indexOfFirst { it.id == old.id }
+            .takeIf { it >= 0 } ?: list.indexOfFirst { signature(it) == signature(old) }
+        val selected = prefs.getString("selected", null)
+        if (index >= 0) list[index] = edited else list.add(edited)
+        // one entry per server, whatever the rename did to the ids
+        val unique = mutableListOf<Server>()
+        val seen = mutableSetOf<String>()
+        for (server in list) {
+            if (seen.add(signature(server))) unique.add(server)
+        }
+        servers = unique
+        if (selected == old.id || selected == null) {
             prefs.edit().putString("selected", edited.id).apply()
         }
+        ProxyService.State.log("профиль сохранён: ${edited.title()} (${edited.protocol})")
     }
 
     fun forget(server: Server) {
