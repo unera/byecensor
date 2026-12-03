@@ -70,6 +70,17 @@ object FdClear {
         }.getOrDefault(false)
     }
 
+    /**
+     * Collect an exited child so it does not stay a zombie.
+     *
+     * Non-blocking: right after the kill there is usually nothing to collect yet, and the next
+     * restart collects the previous corpse.
+     */
+    fun reap(pid: Int) {
+        if (pid <= 0) return
+        runCatching { reapNative(pid) }
+    }
+
     /** Stop it the way a person would: a signal, then the caller waits for the port to go. */
     fun kill(pid: Int) {
         if (pid <= 0) return
@@ -92,6 +103,8 @@ object FdClear {
             false
         }
     }
+
+    private external fun reapNative(pid: Int): Int
 
     private external fun spawnNative(
         path: String,

@@ -24,9 +24,10 @@ import java.util.concurrent.CopyOnWriteArrayList
 /**
  * Holds the kernel process.
  *
- * Deliberately not a VpnService: the kernel listens on loopback as a SOCKS proxy with a password,
- * and the apps that want it are pointed at it. That is why this app never shows up as a VPN and
- * why the apps that refuse to run "with a VPN on" have nothing to refuse.
+ * Not a VpnService by default: the kernel listens on loopback as a SOCKS proxy with a password, and
+ * the apps that want it are pointed at it. That is why this app normally never shows up as a VPN,
+ * and why the apps that refuse to run "with a VPN on" have nothing to refuse. The tun mode is the
+ * exception, and it is a separate service on purpose (see TunService).
  *
  * The kernel binary ships as `libxray.so` in the APK's native libraries: since Android 10 an app
  * may not execute a file from its own data directory, and the native library directory is the one
@@ -38,7 +39,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  * exactly where they were.
  */
 class ProxyService : Service() {
-    private var kernel: FdClear.Spawned? = null
+    @Volatile private var kernel: FdClear.Spawned? = null
     /** The mieru client, while a mieru profile is the chosen uplink. */
     private var mieru: Process? = null
     /**
@@ -52,15 +53,15 @@ class ProxyService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var reader: Thread? = null
     /** Set while we are deliberately replacing the kernel, so its exit is not reported as a crash. */
-    private var replacing = false
+    @Volatile private var replacing = false
     /** When the kernel was last rebuilt, so a burst of requests collapses into one. */
     private var lastReload = 0L
     /** The user-facing ports, held open across kernel restarts. */
     private val frontPorts = mutableListOf<FrontPort>()
     /** Reads the kernel's traffic counters while it runs. */
     private var trafficThread: Thread? = null
-    /** Writes the journal to shared storage, where a debugging tool can read it. */
-    private var journalThread: Thread? = null
+    /** Keeps the tun interface alive from the service, not from the screen. */
+    private var keepAliveThread: Thread? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -111,7 +112,7 @@ class ProxyService : Service() {
             watchNetwork()
             watchHealth()
             watchTraffic()
-            watchJournal()
+            watchKeepAlive()
             runCatching { JournalServer.start(this, Store(this).journalPort) }
         }
         started.onFailure { fail(it.message ?: "ядро не запустилось") }
@@ -321,23 +322,20 @@ class ProxyService : Service() {
     }
 
     /**
-     * Keep a copy of the journal where it can be read from a computer.
+     * Keep the interface alive from the service, not from the screen.
      *
-     * Fifteen seconds is often enough to catch a failure and rare enough to be free; the file is
-     * rewritten, not appended, so it never grows into something nobody will open.
+     * A VPN that exists only while somebody is looking at the app is not a VPN: the screen's own
+     * timer stops when the phone goes to the launcher, so the check lives here.
      */
-    private fun watchJournal() {
-        if (journalThread?.isAlive == true) return
-        journalThread = Thread {
+    private fun watchKeepAlive() {
+        if (keepAliveThread?.isAlive == true) return
+        keepAliveThread = Thread {
             while (true) {
                 Thread.sleep(15_000)
-                runCatching { JournalFile.write(this, State.lines.joinToString("\n")) }
-                // the interface is kept alive from here and not from the screen: a VPN that only
-                // exists while somebody is looking at the app is not a VPN
                 runCatching { TunService.reconcile(this) }
             }
         }.apply { isDaemon = true }
-        journalThread?.start()
+        keepAliveThread?.start()
     }
 
     /**
@@ -457,9 +455,10 @@ class ProxyService : Service() {
             if (!replacing) notify("Ядро остановилось")
         }.apply { isDaemon = true; start() }
 
-        // Ready means "the port answers", not "a line appeared in the log": with loglevel warning
-        // the kernel never announces itself, and the screen sat on "запускаю…" for minutes.
-        val port = Store(this).port
+        // Ready means "the kernel's own port answers", not "a line appeared in the log" and not
+        // "the user-facing port answers" — FrontPort holds that one on purpose and would say yes
+        // even with the kernel dead.
+        val port = FrontPort.kernelPort(Store(this).port)
         Thread {
             val deadline = System.currentTimeMillis() + 15_000
             while (System.currentTimeMillis() < deadline && kernel === spawned) {
@@ -499,18 +498,32 @@ class ProxyService : Service() {
     private fun killStrayKernels() {
         val mine = kernel?.pid ?: -1
         val self = android.os.Process.myPid()
+        val myUid = android.os.Process.myUid()
         runCatching {
             File("/proc").listFiles()?.forEach { entry ->
                 val pid = entry.name.toIntOrNull() ?: return@forEach
                 if (pid == mine || pid == self) return@forEach
+                // only processes of this app's uid: another app's kernel is none of our business,
+                // and the kill would fail with EPERM after we had already written "убит"
+                val owner = runCatching {
+                    File(entry, "status").useLines { lines ->
+                        lines.firstOrNull { it.startsWith("Uid:") }
+                            ?.split('\t', ' ')
+                            ?.filter { it.isNotBlank() }
+                            ?.getOrNull(1)
+                            ?.toIntOrNull()
+                    }
+                }.getOrNull()
+                if (owner != myUid) return@forEach
                 val cmdline = runCatching {
                     File(entry, "cmdline").readText().replace('\u0000', ' ')
                 }.getOrNull() ?: return@forEach
                 if (!cmdline.contains("libxray.so")) return@forEach
-                runCatching {
+                val killed = runCatching {
                     android.system.Os.kill(pid, android.system.OsConstants.SIGKILL)
-                }
-                State.log("убит осиротевший процесс ядра pid=$pid")
+                    true
+                }.getOrDefault(false)
+                if (killed) State.log("убит осиротевший процесс ядра pid=$pid")
             }
         }
     }
@@ -599,7 +612,12 @@ class ProxyService : Service() {
                 runCatching {
                     android.system.Os.kill(spawned.pid, android.system.OsConstants.SIGKILL)
                 }
+                val deadline2 = System.currentTimeMillis() + 1_000
+                while (System.currentTimeMillis() < deadline2 && FdClear.alive(spawned.pid)) {
+                    Thread.sleep(20)
+                }
             }
+            FdClear.reap(spawned.pid)
         }
         kernel = null
         stopMieru()

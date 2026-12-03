@@ -275,7 +275,9 @@ class MainActivity : AppCompatActivity() {
         val now = System.currentTimeMillis()
         if (now - lastAliveCheck < 5_000) return
         lastAliveCheck = now
-        val port = store.port
+        // the kernel's own port, not the user-facing one: FrontPort answers even when the kernel
+        // behind it is dead, and that made the screen believe a broken proxy was running
+        val port = FrontPort.kernelPort(store.port)
         Thread {
             val alive = Probe.portOpen(port)
             runOnUiThread { onKernelVerdict(alive, port) }
@@ -306,14 +308,14 @@ class MainActivity : AppCompatActivity() {
             if (kernelMisses == 2) {
                 val why = ProxyService.State.error ?: "ядро молчит"
                 result.text = "прокси не поднимается сам: $why"
-                ProxyService.State.log("главный экран: три перезапуска подряд не помогли — $why")
+                ProxyService.State.log("ошибка: три перезапуска подряд не помогли — $why")
             }
             return
         }
         kernelMisses = 0
         restartsTried += 1
         lastRestartAt = now
-        ProxyService.State.log("главный экран: порт $port не отвечает — перезапускаю службу")
+        ProxyService.State.log("порт $port не отвечает — перезапускаю службу")
         result.text = "прокси не отвечает — перезапускаю…"
         runCatching { ProxyService.restart(this) }
     }
@@ -656,11 +658,6 @@ class MainActivity : AppCompatActivity() {
         }
         val selected = store.selected()
         val visible = if (expanded) servers else listOfNotNull(selected ?: servers.first())
-        val drawn = servers.joinToString(", ") { it.title() }
-        if (drawn != lastDrawnServers) {
-            lastDrawnServers = drawn
-            ProxyService.State.log("главный экран, конфигурации: $drawn")
-        }
         for (server in visible) {
             configs.addView(configRow(server, server.id == selected?.id))
         }
@@ -834,8 +831,6 @@ class MainActivity : AppCompatActivity() {
     private var pendingActive = false
     /** Когда в последний раз просили поднять tun — чтобы не спрашивать каждую секунду. */
     private var lastTunAttempt = 0L
-    /** Что было нарисовано в списке конфигураций: пишем в журнал только изменения. */
-    private var lastDrawnServers = ""
 
     private fun pending(text: String) {
         pendingText = text
@@ -864,9 +859,6 @@ class MainActivity : AppCompatActivity() {
     private fun withPrefix(text: String): String =
         if (text.startsWith("ошибка", ignoreCase = true)) text else "ошибка: $text"
 
-    /** Show a probe's verdict: green when it worked, red when it did not, and on its own square. */
-
-    /** "чат 1097: 12 мс · медиа 1096: нет соединения" — only when the doors are switched on. */
     /**
      * WhatsApp doors: silent when they answer, red and explicit when they do not.
      *
@@ -1174,26 +1166,6 @@ class MainActivity : AppCompatActivity() {
         probeMark.alpha = if (busy) 0.4f else 1f
     }
 
-    private fun menu() {
-        val items = arrayOf("Вставить ссылку из буфера", "Проверить прокси", "Настройки")
-        AlertDialog.Builder(this)
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> addFromClipboard()
-                    1 -> {
-                        pending("проверяю прокси…")
-        setProbesBusy(true)
-                        Thread {
-                            val answer = Probe.socksHttps(store.port, store.user, store.password)
-                            runOnUiThread { result.text = answer.text }
-                        }.apply { isDaemon = true }.start()
-                    }
-                    else -> startActivity(Intent(this, SettingsActivity::class.java))
-                }
-            }
-            .show()
-    }
-
     private fun uptime(): String {
         val started = ProxyService.State.startedAt
         if (started == 0L) return "00:00:00"
@@ -1338,12 +1310,6 @@ class MainActivity : AppCompatActivity() {
             return
         }
         result.text = "в буфере не ссылка и не профиль: нужна vless://…, JSON mieru или адрес подписки"
-    }
-
-    private fun copy(name: String, value: String) {
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText(name, value))
-        result.text = "скопировано: $name"
     }
 
     /** The version the system knows: BuildConfig would need a build feature this app does not use. */

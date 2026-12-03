@@ -3,9 +3,9 @@ package ru.uvw.byecensor.store
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
-import ru.uvw.byecensor.ProxyService
 import ru.uvw.byecensor.logic.Config
 import ru.uvw.byecensor.logic.Server
+import ru.uvw.byecensor.logic.ServerList
 import ru.uvw.byecensor.logic.Updater
 
 /**
@@ -53,8 +53,9 @@ class Store(context: Context) {
                     raw = item.optString("raw"),
                 )
             }
-            // duplicates already written stay duplicates otherwise: the list heals on read
-            return parsed.distinctBy { signature(it) }
+            // duplicates already written stay duplicates otherwise: the list heals on read, and
+            // the later entry wins — it is the one somebody just edited
+            return ServerList.unique(parsed)
         }
         set(value) {
             val array = JSONArray()
@@ -80,19 +81,6 @@ class Store(context: Context) {
             prefs.edit().putString("servers", array.toString()).apply()
         }
 
-    /**
-     * What makes two entries the same server.
-     *
-     * Not the id: the id is derived from the name as well, so renaming a profile used to produce a
-     * second entry for the same server — and a rename that "did not save" was in fact a rename that
-     * saved next to the original. The signature is the endpoint and the credentials, which is what
-     * a person means by "the same server".
-     */
-    private fun signature(server: Server): String = listOf(
-        server.protocol, server.host, server.port.toString(), server.user, server.secret,
-        server.transport,
-    ).joinToString("|")
-
     /** @returns the chosen server, or the first one when the stored choice is gone. */
     fun selected(): Server? {
         val id = prefs.getString("selected", null)
@@ -108,17 +96,8 @@ class Store(context: Context) {
      * @returns how many were new — the screen says that number instead of a silent nothing.
      */
     fun add(servers: List<Server>): Int {
-        val known = this.servers.toMutableList()
-        val signatures = known.map { signature(it) }.toMutableSet()
-        var added = 0
-        for (server in servers) {
-            if (signatures.add(signature(server))) {
-                known.add(server)
-                added++
-                ProxyService.State.log("добавлен профиль: ${server.title()} (${server.protocol})")
-            }
-        }
-        if (added > 0) this.servers = known
+        val (list, added) = ServerList.add(this.servers, servers)
+        if (added > 0) this.servers = list
         return added
     }
 
@@ -129,38 +108,11 @@ class Store(context: Context) {
      * chosen server that silently stops being chosen because its link was fixed is a bad surprise.
      */
     fun replace(old: Server, edited: Server) {
-        val list = servers.toMutableList()
-        // by id first, then by what the entry actually is: a rename changes the id, and matching
-        // on the id alone left the original behind under its old name
-        val index = list.indexOfFirst { it.id == old.id }
-            .takeIf { it >= 0 } ?: list.indexOfFirst { signature(it) == signature(old) }
-        val selected = prefs.getString("selected", null)
-        if (index >= 0) list[index] = edited else list.add(edited)
-        // One entry per server, and the edited one wins — but it keeps its place. Making it first
-        // was the easy half of that promise, and it shuffled the list under the person's finger.
-        val claimed = mutableSetOf(signature(edited))
-        val unique = mutableListOf<Server>()
-        for (server in list) {
-            if (server === edited) {
-                unique.add(server)
-                continue
-            }
-            val key = signature(server)
-            if (key in claimed) continue
-            claimed.add(key)
-            unique.add(server)
-        }
-        servers = unique
-        // read back through the same getter the screens use: if the write and the read disagree,
-        // the journal says so instead of two people guessing at a list on a phone
-        val stored = servers.joinToString(", ") { "${it.title()} [${it.id.take(24)}]" }
-        ProxyService.State.log(
-            "правка: было «${old.title()}», стало «${edited.title()}»; в хранилище: $stored",
-        )
-        if (selected == old.id || selected == null) {
+        val wasSelected = prefs.getString("selected", null) == old.id
+        servers = ServerList.replace(servers, old, edited)
+        if (wasSelected || prefs.getString("selected", null) == null) {
             prefs.edit().putString("selected", edited.id).apply()
         }
-        ProxyService.State.log("профиль сохранён: ${edited.title()} (${edited.protocol})")
     }
 
     fun forget(server: Server) {

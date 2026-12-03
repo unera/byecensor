@@ -8,9 +8,10 @@ import org.json.JSONObject
  *
  * Two decisions live here and nowhere else:
  *
- * 1. the inbound is a SOCKS proxy with a username and a password. That is the whole point of
- *    this app: a local proxy an app can be pointed at, not a VPN that takes over the device —
- *    so no VpnService, no "turn off your VPN" screens, and no tun device;
+ * 1. the inbound is a SOCKS proxy with a username and a password. That is the normal mode of this
+ *    app: a local proxy an app can be pointed at, with no VPN and no "turn off your VPN" screens.
+ *    The tun interface is an option on top of it (@param tun) — off by default, and its presence in
+ *    the config is the only thing that changes;
  * 2. routing is a mode, not a script: "everything through the proxy", "Russian addresses
  *    direct" and "direct by default" cover what people actually do. Anything more is a
  *    config editor, and this app is not one.

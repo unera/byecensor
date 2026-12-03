@@ -461,12 +461,15 @@ class SectionActivity : AppCompatActivity() {
                 saved()
             }
         })
-        root.addView(Ui.line(this,
-            "Журнал доступен только с этого телефона: http://127.0.0.1:${store.journalPort}/" +
-                "journal?token=<токен>. 0 в порту закрывает дверь совсем. Токен — то, что " +
-                "отличает инструмент от любого другого приложения на телефоне").apply {
-            setPadding(dp(28), dp(2), dp(28), dp(6))
-        })
+        root.addView(Ui.line(this, when {
+            store.journalPort > 0 ->
+                "Журнал доступен только с этого телефона: http://127.0.0.1:${store.journalPort}/" +
+                    "journal?token=<токен> — и только пока работает прокси. Токен отличает " +
+                    "инструмент от любого другого приложения на телефоне"
+            else ->
+                "Дверь закрыта: журнал можно прочитать только на экране «Журнал ядра» — " +
+                    "долгое нажатие копирует его в буфер"
+        }).apply { setPadding(dp(28), dp(2), dp(28), dp(6)) })
     }
 
     /**
@@ -585,7 +588,6 @@ class SectionActivity : AppCompatActivity() {
             return
         }
         val selected = store.selected()
-        ProxyService.State.log("экран серверов: " + servers.joinToString(", ") { it.title() })
         for (server in servers) {
             val card = Ui.card(this)
             card.addView(Ui.title(this, (if (server.id == selected?.id) "● " else "○ ") + server.title()))

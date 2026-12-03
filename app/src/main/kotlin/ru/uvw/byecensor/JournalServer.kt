@@ -90,7 +90,12 @@ object JournalServer {
             val request = reader.readLine().orEmpty()
             val path = request.split(' ').getOrNull(1).orEmpty()
             val given = path.substringAfter("token=", "").substringBefore('&')
-            val allowed = path.startsWith("/journal") && given == token
+            // exact endpoint, and a comparison that does not leak the shared prefix by timing:
+            // loopback is not a safe place, every app on the phone can knock on it
+            val allowed = (path == "/journal" || path.startsWith("/journal?")) &&
+                java.security.MessageDigest.isEqual(
+                    given.toByteArray(), token.toByteArray(),
+                )
             val body = if (allowed) {
                 ProxyService.State.lines.joinToString("\n")
             } else {

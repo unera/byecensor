@@ -14,6 +14,7 @@
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 /** The number the interface descriptor gets in the child. Fixed, so the kernel can be told it. */
@@ -76,7 +77,7 @@ Java_ru_uvw_byecensor_FdClear_spawnNative(JNIEnv *env, jobject thiz,
         goto done;
     }
 
-    // opened here, while there is still one thread: the child may not call malloc or stdio
+    // opened before the fork: the child may not call malloc or stdio
     int logFd = open(logCopy, O_WRONLY | O_CREAT | O_APPEND, 0600);
     if (logFd < 0) {
         result = -2;
@@ -98,6 +99,13 @@ Java_ru_uvw_byecensor_FdClear_spawnNative(JNIEnv *env, jobject thiz,
         if (logFd > STDERR_FILENO) {
             close(logFd);
         }
+        // Everything else this process has open — the SOCKS listener, the front port, the journal
+        // door, the previous kernel's log — would otherwise stay bound in the child for as long as
+        // it lives, and a port that is held by two processes is a port that cannot be rebound.
+        for (int fd = STDERR_FILENO + 1; fd < 256; fd++) {
+            if (tunFd >= 0 && fd == TUN_FD_IN_CHILD) continue;
+            close(fd);
+        }
         execve(pathCopy, argv, envp);
         _exit(127);
     }
@@ -111,4 +119,22 @@ done:
     free_array(argv, argCount);
     free_array(envp, envCount);
     return result;
+}
+
+/**
+ * Collect a child that has exited, so it does not stay as a zombie.
+ *
+ * fork() makes us the parent, and a parent that never waits leaves a corpse in the process table
+ * for as long as it lives. The service waits up to two seconds for the kernel to go on its own, so
+ * this is called right after the kill.
+ *
+ * @returns the pid that was collected, or -1 when there was nothing to collect yet.
+ */
+JNIEXPORT jint JNICALL
+Java_ru_uvw_byecensor_FdClear_reapNative(JNIEnv *env, jobject thiz, jint pid) {
+    (void) env;
+    (void) thiz;
+    int status = 0;
+    pid_t result = waitpid((pid_t) pid, &status, WNOHANG);
+    return (jint) result;
 }

@@ -1,18 +1,24 @@
 # Bye, Censor!
 
-A local SOCKS5 proxy for Android that runs an Xray kernel **without** `VpnService`.
+A local SOCKS5 proxy for Android that runs an Xray kernel as a plain process — with **no**
+`VpnService`, unless you turn the tun mode on yourself.
 
 ## Why
 
 Many apps now refuse to work while a VPN is on — banks, government services, some messengers.
 They check whether the active network is a VPN transport, and a VPN is exactly what every usual
-client creates. This app creates none: it starts the Xray kernel as a plain process, which listens
-on loopback as a SOCKS5 proxy with a username and a password, and the apps that want it are pointed
-at it. Nothing on the system sees a VPN, so nothing complains.
+client creates. In its normal mode this app creates none: it starts the Xray kernel as a plain
+process, which listens on loopback as a SOCKS5 proxy with a username and a password, and the apps
+that want it are pointed at it. Nothing on the system sees a VPN, so nothing complains.
 
-The trade is explicit: only apps that can be configured to use a proxy will use it. That is why the
-help screen in the app says which apps can and which cannot — Chrome and YouTube have no proxy
+The trade is explicit: in that mode only apps that can be configured to use a proxy will use it.
+That is why the help screen says which apps can and which cannot — Chrome and YouTube have no proxy
 setting of their own at all, and saying otherwise would waste an hour of somebody's evening.
+
+The tun mode is the other half of the bargain, and it is off by default: turn it on and the app asks
+Android for a VPN interface, so every app on the phone is carried — and the system then shows the
+VPN icon those apps check for. Banks and government services will refuse to work in that mode. See
+[Tun mode](#tun-mode) for what it costs and why it needs a `VpnService`.
 
 ## What it does
 
@@ -141,10 +147,11 @@ the two domain lists.
 
 ## What cannot use it
 
-The proxy is reachable only by apps that have their own proxy settings. Telegram does. Firefox does
-with an extension (Proxy Toggle works with SOCKS5 and a password). Chrome has no proxy settings at
-all on Android, and neither does YouTube; WhatsApp's proxy feature speaks its own protocol, not
-SOCKS5. The app's help screen says all of this in plain words — a wrong promise costs an hour.
+Without tun mode, the proxy is reachable only by apps that have their own proxy settings. Telegram
+does. Firefox does with an extension (Proxy Toggle works with SOCKS5 and a password). Chrome has no
+proxy settings at all on Android, and neither does YouTube; WhatsApp's proxy feature speaks its own
+protocol, not SOCKS5. With tun mode on, this paragraph stops applying — everything is carried — and
+the price is the VPN badge described above.
 
 ## Licence
 
