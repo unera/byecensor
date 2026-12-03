@@ -1004,13 +1004,15 @@ class MainActivity : AppCompatActivity() {
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            addView(tunSwitch)
+            // подпись — правее переключателя и того же серого, что слово «тест» под кнопкой:
+            // это подпись, а не заголовок, и ярче кнопки она быть не должна
             addView(TextView(this@MainActivity).apply {
                 text = "режим tun"
                 textSize = 13f
-                setTextColor(Color.parseColor("#c9c9c9"))
-                setPadding(0, 0, dp(10), 0)
+                setTextColor(Color.parseColor("#8b8b8b"))
+                setPadding(dp(10), 0, 0, 0)
             })
-            addView(tunSwitch)
         }
     }
 
