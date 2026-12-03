@@ -48,11 +48,27 @@ object FdClear {
         return if (pid > 0) Spawned(pid, log) else null
     }
 
-    /** Is the process still there? Signal 0 asks without touching it. */
-    fun alive(pid: Int): Boolean = pid > 0 && runCatching {
-        Os.kill(pid, 0)
-        true
-    }.getOrDefault(false)
+    /**
+     * Is the process actually working — not merely a corpse we have not buried?
+     *
+     * `kill(pid, 0)` answers "yes" for a zombie: the process is gone, the entry stays until its
+     * parent reaps it, and this app never reaps (there is no public waitpid). That lie made the
+     * service believe its kernel was alive while the ports stayed shut, and the watchdog restarted
+     * it again and again. `/proc/<pid>/stat` names the state, and "Z" is the one that matters.
+     */
+    fun alive(pid: Int): Boolean {
+        if (pid <= 0) return false
+        val state = runCatching {
+            java.io.File("/proc/$pid/stat").readText()
+                .substringAfterLast(") ")
+                .substringBefore(' ')
+        }.getOrNull()
+        if (state != null) return state != "Z"
+        return runCatching {
+            Os.kill(pid, 0)
+            true
+        }.getOrDefault(false)
+    }
 
     /** Stop it the way a person would: a signal, then the caller waits for the port to go. */
     fun kill(pid: Int) {

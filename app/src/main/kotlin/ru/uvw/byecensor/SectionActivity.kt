@@ -642,7 +642,20 @@ class SectionActivity : AppCompatActivity() {
      */
     private fun log() {
         header(title(), R.drawable.ic_refresh) { recreate() }
-        val lines = ProxyService.State.lines.takeLast(200)
+        // copying the journal by hand is a chore (long press, clipboard, paste), and a journal
+        // nobody sends is a journal nobody reads
+        root.addView(Ui.line(this, "поделиться журналом").apply {
+            setTextColor(Color.parseColor("#4f8fe0"))
+            setPadding(dp(16), 0, dp(16), dp(10))
+            isClickable = true
+            setOnClickListener {
+                val lines = ProxyService.State.lines.joinToString("\n").ifBlank { "журнал пуст" }
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, lines)
+                runCatching { startActivity(Intent.createChooser(send, "журнал")) }
+            }
+        })
+        val lines = ProxyService.State.lines.takeLast(400)
         val text = TextView(this).apply {
             this.text = coloured(lines)
             textSize = 12f

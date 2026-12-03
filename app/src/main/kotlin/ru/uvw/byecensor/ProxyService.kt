@@ -174,7 +174,7 @@ class ProxyService : Service() {
                 } else {
                     failures += 1
                     if (failures >= 2 && kernel != null) {
-                        State.log("туннель не отвечает дважды: перезапускаю ядро")
+                        State.log("ошибка: туннель не отвечает дважды (${answer?.text ?: "нет ответа"}) — перезапускаю ядро")
                         failures = 0
                         replaceKernel()
                     }
@@ -388,6 +388,9 @@ class ProxyService : Service() {
             // put it at with dup2 — a number Java never chose (see FdClear)
             if (tunFd >= 0) put("XRAY_TUN_FD", FdClear.tunFdInChild.toString())
         }
+        // a kernel left over from a killed app instance still holds the ports, and the new one
+        // then binds nothing while the old one serves a config nobody remembers
+        killStrayKernels()
         val spawned = FdClear.spawn(
             binary.absolutePath,
             listOf("run", "-c", configFile.absolutePath),
@@ -448,6 +451,33 @@ class ProxyService : Service() {
                 notify("Ядро не открыло порт $port")
             }
         }.apply { isDaemon = true; start() }
+    }
+
+    /**
+     * Kill kernel processes that are not ours.
+     *
+     * The kernel is a child of this app, and a child outlives its parent. After an update or after
+     * Android killed the app, the old kernel keeps the kernel port and the tun descriptor, and the
+     * new instance's kernel fails to bind — the screen says "connected" while nothing answers.
+     * Every process of this app's uid is readable, so the strays are found by their command line.
+     */
+    private fun killStrayKernels() {
+        val mine = kernel?.pid ?: -1
+        val self = android.os.Process.myPid()
+        runCatching {
+            File("/proc").listFiles()?.forEach { entry ->
+                val pid = entry.name.toIntOrNull() ?: return@forEach
+                if (pid == mine || pid == self) return@forEach
+                val cmdline = runCatching {
+                    File(entry, "cmdline").readText().replace('\u0000', ' ')
+                }.getOrNull() ?: return@forEach
+                if (!cmdline.contains("libxray.so")) return@forEach
+                runCatching {
+                    android.system.Os.kill(pid, android.system.OsConstants.SIGKILL)
+                }
+                State.log("убит осиротевший процесс ядра pid=$pid")
+            }
+        }
     }
 
     /**
