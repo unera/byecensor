@@ -81,10 +81,11 @@ object LinkEditor {
                     else -> {
                         store.replace(server, parsed)
                         dialog.dismiss()
-                        // after the dialog window is gone: a screen that rebuilds itself in the
-                        // same breath as a dialog closing loses the rebuild, and the list under it
-                        // keeps showing the old name until the person leaves and comes back
-                        input.post { onSaved(parsed) }
+                        // Posted to the main thread, not to the input: a view inside a dialog that
+                        // has just been dismissed is detached, and View.post() on a detached view
+                        // queues the runnable until it is attached again — which never happens.
+                        // That was the "стало правильно только после выход-вход".
+                        android.os.Handler(android.os.Looper.getMainLooper()).post { onSaved(parsed) }
                     }
                 }
             }
