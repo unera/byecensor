@@ -25,7 +25,7 @@ class ProxyTileService : TileService() {
         store.viaServer = !store.viaServer
         // one command that rebuilds the kernel: stopping and starting separately races with
         // ourselves and leaves the proxy down
-        runCatching { ProxyService.reload(this) }
+        runCatching { ProxyService.reload(this, "плитка") }
         // the tile switches the same thing the big button does, and the tun interface follows it
         TunService.reconcile(this)
         paint()

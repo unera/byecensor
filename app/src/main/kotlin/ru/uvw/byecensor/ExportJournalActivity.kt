@@ -1,0 +1,105 @@
+package ru.uvw.byecensor
+
+import android.app.Activity
+import android.content.ContentValues
+import android.os.Bundle
+import android.provider.MediaStore
+import ru.uvw.byecensor.store.Store
+import java.security.MessageDigest
+
+/**
+ * Put the journal where another app asks for it.
+ *
+ * The local socket is for a tool that can speak HTTP on loopback; this is for a tool that can only
+ * start intents — a DSH node on the same phone, for instance. It writes the journal to a file under
+ * shared storage and says where, so the caller can read it afterwards.
+ *
+ * The door needs the installation's token: an exported activity that any app can start must not
+ * hand out a log of everything the phone resolved just because somebody asked. No UI, no result
+ * screen: it writes, answers with the path, and finishes.
+ *
+ * Extras, all optional except the token:
+ * - `token`  — the token from the app's own journal settings;
+ * - `path`   — absolute path under /storage/emulated/0/Download, e.g.
+ *              `/storage/emulated/0/Download/DSH/journal.txt`;
+ * - `folder` — relative folder under Download when `path` is not given (default `ByeCensor`);
+ * - `name`   — file name when `path` is not given (default `byecensor-journal.txt`);
+ * - `only`   — `app` to leave out per-connection lines.
+ *
+ * Returns `path` and `bytes` in the result data.
+ */
+class ExportJournalActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val store = Store(this)
+        val token = intent.getStringExtra("token").orEmpty()
+        if (token.isEmpty() ||
+            !MessageDigest.isEqual(token.toByteArray(), store.journalToken.toByteArray())
+        ) {
+            finishWith(RESULT_CANCELED, null, "токен журнала не совпал")
+            return
+        }
+        val onlyApp = intent.getStringExtra("only") == "app"
+        val lines = if (onlyApp) ProxyService.State.own else ProxyService.State.lines
+        val text = lines.joinToString("\n").ifBlank { "журнал пуст" }
+
+        val (folder, name) = destination()
+        val written = runCatching { write(folder, name, text) }.getOrNull()
+        if (written == null) {
+            finishWith(RESULT_CANCELED, null, "не удалось записать файл журнала")
+            return
+        }
+        finishWith(RESULT_OK, written, null)
+    }
+
+    /** `path` wins when it points under Download; otherwise the folder and the name are used. */
+    private fun destination(): Pair<String, String> {
+        val path = intent.getStringExtra("path")?.trim().orEmpty()
+        val prefix = "/storage/emulated/0/Download/"
+        if (path.startsWith(prefix) && path.length > prefix.length) {
+            val relative = path.removePrefix(prefix)
+            val folder = relative.substringBeforeLast('/', "")
+            val name = relative.substringAfterLast('/')
+            if (name.isNotBlank()) return folder to name
+        }
+        val folder = intent.getStringExtra("folder")?.trim().takeUnless { it.isNullOrBlank() }
+            ?: "ByeCensor"
+        val name = intent.getStringExtra("name")?.trim().takeUnless { it.isNullOrBlank() }
+            ?: "byecensor-journal.txt"
+        return folder to name
+    }
+
+    /** Write through MediaStore: no permission needed, and the caller can read the file after. */
+    private fun write(folder: String, name: String, text: String): String? {
+        val resolver = contentResolver
+        val relative = if (folder.isBlank()) "Download" else "Download/$folder"
+        // the same name twice is what a repeated export does: drop the previous copy, so the caller
+        // always reads the journal it just asked for and not the one from an hour ago
+        runCatching {
+            resolver.delete(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND " +
+                    "${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
+                arrayOf(name, "$relative/"),
+            )
+        }
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, relative)
+        }
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
+        resolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } ?: return null
+        return "$relative/$name".let { "/storage/emulated/0/" + it }
+    }
+
+    private fun finishWith(result: Int, path: String?, error: String?) {
+        if (path != null) {
+            setResult(result, android.content.Intent().putExtra("path", path))
+        } else {
+            setResult(result)
+        }
+        if (error != null) android.widget.Toast.makeText(this, error, android.widget.Toast.LENGTH_SHORT).show()
+        finish()
+    }
+}

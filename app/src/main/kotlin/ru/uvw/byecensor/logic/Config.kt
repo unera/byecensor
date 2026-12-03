@@ -41,6 +41,10 @@ object Config {
      * @param apiPort - where the stats API listens on loopback; 0 turns the counters off.
      * @param mieruPort - the loopback SOCKS door of the mieru client; required with a mieru
      *   profile, ignored otherwise.
+     * @param directDomains2 - names of the servers this app talks to itself (the mieru client's
+     *   server). They are routed direct and before every other rule: sending them through the
+     *   proxy would send the connection to the uplink back into the uplink.
+     * @param directIps - the same for literal addresses.
      * @param tun - true when the app's own VpnService has a tun interface up and the kernel should
      *   take its traffic from it. The descriptor itself is not a config value: the kernel reads the
      *   number from `XRAY_TUN_FD`, which only the process that started it can set.
@@ -63,6 +67,8 @@ object Config {
         apiPort: Int = 0,
         mieruPort: Int = 0,
         tun: Boolean = false,
+        directDomains2: List<String> = emptyList(),
+        directIps: List<String> = emptyList(),
     ): JSONObject {
         require(port in 1024..65535) { "порт должен быть от 1024 до 65535" }
         require(user.isNotBlank()) { "нужен логин SOCKS: без него к прокси подключится кто угодно" }
@@ -172,6 +178,20 @@ object Config {
         }
 
         val rules = JSONArray()
+        // The servers this app talks to itself go direct, and go first: in tun mode a rule that
+        // sends the mieru server through the proxy is a loop, and a loop looks like "no internet".
+        val ownDomains = directDomains2.map { it.trim() }.filter { it.isNotBlank() }
+        if (ownDomains.isNotEmpty()) {
+            rules.put(JSONObject().put("type", "field")
+                .put("domain", JSONArray(ownDomains))
+                .put("outboundTag", "direct"))
+        }
+        val ownIps = directIps.map { it.trim() }.filter { it.isNotBlank() }
+        if (ownIps.isNotEmpty()) {
+            rules.put(JSONObject().put("type", "field")
+                .put("ip", JSONArray(ownIps))
+                .put("outboundTag", "direct"))
+        }
         // the API door answers from the kernel itself; without this rule the kernel has nowhere
         // to send it and the query dies on "failed to dial"
         if (apiPort > 0) {

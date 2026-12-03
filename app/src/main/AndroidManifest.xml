@@ -87,6 +87,21 @@
                 android:value="local SOCKS proxy for apps that support one" />
         </service>
 
+        <!-- Экспорт журнала по запросу другого приложения: без интерфейса, с токеном,
+             пишет файл в Download и возвращает путь. Нужен, когда читать журнал хочет
+             инструмент, который умеет только запускать активити (например узел DSH). -->
+        <activity
+            android:name=".ExportJournalActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="ru.uvw.byecensor.EXPORT_JOURNAL" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <!-- Режим tun: единственный способ получить на Android tun-устройство — VpnService,
              а BIND_VPN_SERVICE — это то, чем система подтверждает, что служба имеет право
              просить интерфейс. Включается человеком, по умолчанию выключено -->

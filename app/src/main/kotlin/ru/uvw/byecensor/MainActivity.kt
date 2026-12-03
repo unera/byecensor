@@ -149,7 +149,7 @@ class MainActivity : AppCompatActivity() {
         if (ProxyService.State.running) ProxyService.pollTraffic(this)
         if (store.configDirty) {
             store.configDirty = false
-            runCatching { ProxyService.reload(this) }
+            runCatching { ProxyService.reload(this, "настройки изменены") }
             pending("применяю настройки…")
         }
         refresh()
@@ -686,7 +686,7 @@ class MainActivity : AppCompatActivity() {
                 store.select(server)
                 // a running kernel holds the old server: restart it so the tap does what it says
                 if (ProxyService.State.running) {
-                    runCatching { ProxyService.reload(this@MainActivity) }
+                    runCatching { ProxyService.reload(this@MainActivity, "смена профиля") }
                     result.text = "переключаю на ${server.title()}…"
                     // a different server is a rebuild like any other: the button waits it out
                     armTransition()

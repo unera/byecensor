@@ -103,9 +103,14 @@ class ProxyService : Service() {
                 // Several things ask for a rebuild at once — the tun switch, the network callback,
                 // the watchdog, the screen — and every one of them used to start its own restart.
                 // One rebuild per second is enough for all of them.
+                val reason = intent.getStringExtra(EXTRA_REASON) ?: "без причины"
                 val now = System.currentTimeMillis()
-                if (now - lastReload < 1_000) return START_STICKY
+                if (now - lastReload < 1_000) {
+                    State.log("перезапуск: $reason — пропущен, только что перезапускали")
+                    return START_STICKY
+                }
                 lastReload = now
+                State.log("перезапуск: $reason")
                 // Reload is also how a stopped service gets asked to come up (the main screen
                 // toggles the mode that way). When there is no kernel yet there is nothing to
                 // replace — and a "replace" alone would never bind the front ports, so the
@@ -121,6 +126,7 @@ class ProxyService : Service() {
             }
         }
         if (kernel != null) return START_STICKY
+        State.log("запуск службы")
         startForeground(NOTIFICATION_ID, notification("Запускаю ядро…"))
         rebuilds.execute { startEverything() }
         return START_STICKY
@@ -298,13 +304,19 @@ class ProxyService : Service() {
         // the tun descriptor belongs to this process, and the kernel is started by our own C so it
         // can inherit it: Java's launcher hands a child nothing but stdio (measured)
         val tunFd = if (store.tunMode) TunService.State.fd else -1
+        // the mieru server must never travel through the tunnel that leads to it
+        val (ownDomains, ownIps) = if (server?.protocol == Server.MIERU) {
+            server.mieruServerAddresses()
+        } else {
+            emptyList<String>() to emptyList()
+        }
         val (certFile, keyFile) = waCertificate()
         val config = Config.build(
             server, FrontPort.kernelPort(store.port), store.user, store.password,
             store.directDomains, store.proxyDomains, viaServer,
             if (store.httpPort > 0) FrontPort.kernelPort(store.httpPort) else 0,
             store.waChatPort, store.waMediaPort, certFile, keyFile, store.muxEnabled,
-            Traffic.API_PORT, mieruPort, tunFd >= 0,
+            Traffic.API_PORT, mieruPort, tunFd >= 0, ownDomains, ownIps,
         )
         State.totalUp = store.trafficUp
         State.totalDown = store.trafficDown
@@ -939,11 +951,20 @@ class ProxyService : Service() {
             start(context)
         }
 
-        /** Ask a running kernel to rebuild itself from the current settings. */
-        fun reload(context: Context) {
+        /**
+         * Ask a running kernel to rebuild itself from the current settings.
+         *
+         * @param reason who asked, in one short word — it goes into the journal, because a restart
+         *   nobody can explain is impossible to diagnose (and restarts were exactly that).
+         */
+        fun reload(context: Context, reason: String = "без причины") {
             context.startForegroundService(
-                Intent(context, ProxyService::class.java).setAction(ACTION_RELOAD),
+                Intent(context, ProxyService::class.java)
+                    .setAction(ACTION_RELOAD)
+                    .putExtra(EXTRA_REASON, reason),
             )
         }
+
+        const val EXTRA_REASON = "ru.uvw.byecensor.REASON"
     }
 }

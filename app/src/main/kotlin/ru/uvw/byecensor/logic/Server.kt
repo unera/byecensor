@@ -208,6 +208,32 @@ data class Server(
     }
 
     /**
+     * Every address this profile may dial: the servers of a mieru profile, split into names and
+     * literals.
+     *
+     * The cascade xray → mieru must never send the connection to the mieru server back into the
+     * tunnel: in tun mode that is a loop, and a loop looks like "the internet is gone". The app
+     * keeps these addresses out of the proxy rules by routing them direct, and it takes them from
+     * the profile itself, because a profile can list several servers and both kinds of address.
+     */
+    fun mieruServerAddresses(): Pair<List<String>, List<String>> {
+        val profile = runCatching { JSONObject(raw) }.getOrNull() ?: return emptyList<String>() to emptyList()
+        val servers = profile.optJSONArray("servers") ?: return emptyList<String>() to emptyList()
+        val domains = LinkedHashSet<String>()
+        val addresses = LinkedHashSet<String>()
+        for (index in 0 until servers.length()) {
+            val server = servers.optJSONObject(index) ?: continue
+            val ip = server.optString("ipAddress").trim()
+            val domain = server.optString("domainName").trim()
+            if (ip.isNotBlank()) {
+                if (IP_LITERAL.matches(ip)) addresses.add(ip) else domains.add(ip)
+            }
+            if (domain.isNotBlank()) domains.add(domain)
+        }
+        return domains.toList() to addresses.toList()
+    }
+
+    /**
      * The same server under another name.
      *
      * A name is not part of what makes a server ([ServerList.signature] does not look at it), so
@@ -274,6 +300,9 @@ data class Server(
     companion object {
         /** The protocol name of a mieru profile: a local client process, not a wire protocol. */
         const val MIERU = "mieru"
+
+        /** A dotted quad. Anything else in `ipAddress` is treated as a name — see [mieruServerAddresses]. */
+        private val IP_LITERAL = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
 
         /**
          * The servers out of one pasted entry: one for a share link, several for a mieru client

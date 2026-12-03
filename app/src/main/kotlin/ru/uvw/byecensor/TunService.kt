@@ -42,7 +42,7 @@ class TunService : VpnService() {
         State.fd = descriptor.fd
         ProxyService.State.log("tun: интерфейс поднят, дескриптор ${descriptor.fd}")
         // the kernel takes the descriptor at startup, so it has to be restarted to pick it up
-        runCatching { ProxyService.reload(this) }
+        runCatching { ProxyService.reload(this, "tun поднят") }
         return START_STICKY
     }
 
@@ -88,7 +88,7 @@ class TunService : VpnService() {
         if (was >= 0) {
             ProxyService.State.log("tun: интерфейс закрыт")
             // the kernel is still configured for a descriptor that no longer exists
-            runCatching { ProxyService.reload(this) }
+            runCatching { ProxyService.reload(this, "tun снят") }
         }
     }
 
