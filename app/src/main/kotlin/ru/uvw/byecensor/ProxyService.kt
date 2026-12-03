@@ -127,6 +127,8 @@ class ProxyService : Service() {
      */
     private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
     private var healthThread: Thread? = null
+    /** When the kernel was last restarted because the network changed. */
+    private var lastNetworkRestart = 0L
 
     private fun watchNetwork() {
         if (networkCallback != null) return
@@ -134,6 +136,20 @@ class ProxyService : Service() {
         val callback = object : android.net.ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: android.net.Network) {
                 if (process == null) return
+                // Our own tun interface arrives as a VPN network. Reacting to it restarted the
+                // kernel the moment the tunnel came up, and the tunnel came up again — a loop the
+                // journal showed as "сеть сменилась" right after "интерфейс поднят".
+                val capabilities = runCatching { manager.getNetworkCapabilities(network) }.getOrNull()
+                if (capabilities?.hasTransport(
+                        android.net.NetworkCapabilities.TRANSPORT_VPN,
+                    ) == true
+                ) {
+                    return
+                }
+                // a handover between Wi-Fi and mobile data can report two changes in a row; one
+                // restart is enough for both
+                if (System.currentTimeMillis() - lastNetworkRestart < 3_000) return
+                lastNetworkRestart = System.currentTimeMillis()
                 State.log("сеть сменилась: перезапускаю ядро")
                 replaceKernel()
             }

@@ -1232,16 +1232,33 @@ class MainActivity : AppCompatActivity() {
         if (!transitionArmed) return false
         val now = System.currentTimeMillis()
         if (now >= transitionUntil) {
-            transitionArmed = false
+            endTransition()
             return false
         }
         // "ready" means the port answered. The grace period covers the moment between the tap and
         // the service picking the change up, when ready is still true from the previous kernel.
         if (ProxyService.State.ready && now - transitionArmedAt > 1_200) {
-            transitionArmed = false
+            endTransition()
             return false
         }
         return true
+    }
+
+    /**
+     * The switch is over — successfully or not.
+     *
+     * The "поднимаю tun… 3 с" line under the button is a running counter, and it used to keep
+     * counting after the tunnel had already been refused. Whatever went wrong is said once, here,
+     * instead of a spinner that never ends.
+     */
+    private fun endTransition() {
+        transitionArmed = false
+        pendingTicker.removeCallbacks(tick)
+        if (store.tunMode && store.viaServer && !TunService.State.up) {
+            val why = ProxyService.State.error ?: "ядро не приняло интерфейс tun"
+            result.text = withPrefix(why)
+            result.setTextColor(Color.parseColor("#e0574f"))
+        }
     }
 
     private fun addFromClipboard() {

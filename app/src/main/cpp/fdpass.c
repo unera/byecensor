@@ -13,7 +13,7 @@
 #include <fcntl.h>
 
 JNIEXPORT jboolean JNICALL
-Java_ru_uvw_byecensor_FdClear_clear(JNIEnv *env, jobject thiz, jint fd) {
+Java_ru_uvw_byecensor_FdClear_clearNative(JNIEnv *env, jobject thiz, jint fd) {
     (void) env;
     (void) thiz;
     int flags = fcntl((int) fd, F_GETFD);
