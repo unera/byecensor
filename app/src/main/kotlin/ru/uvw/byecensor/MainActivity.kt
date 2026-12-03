@@ -1277,8 +1277,10 @@ class MainActivity : AppCompatActivity() {
         transitionArmed = false
         pendingActive = false
         pendingTicker.removeCallbacks(tick)
-        if (store.tunMode && store.viaServer && !TunService.State.up) {
-            val why = ProxyService.State.error ?: "ядро не приняло интерфейс tun"
+        // only a real error is reported: the interface may simply have been re-raised by this
+        // moment, and a made-up complaint under the button is worse than silence
+        val why = ProxyService.State.error
+        if (why != null && store.tunMode && store.viaServer && !TunService.State.up) {
             result.text = withPrefix(why)
             result.setTextColor(Color.parseColor("#e0574f"))
         }

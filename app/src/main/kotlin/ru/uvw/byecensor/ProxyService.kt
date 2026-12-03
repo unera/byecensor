@@ -53,10 +53,14 @@ class ProxyService : Service() {
     private var reader: Thread? = null
     /** Set while we are deliberately replacing the kernel, so its exit is not reported as a crash. */
     private var replacing = false
+    /** When the kernel was last rebuilt, so a burst of requests collapses into one. */
+    private var lastReload = 0L
     /** The user-facing ports, held open across kernel restarts. */
     private val frontPorts = mutableListOf<FrontPort>()
     /** Reads the kernel's traffic counters while it runs. */
     private var trafficThread: Thread? = null
+    /** Writes the journal to shared storage, where a debugging tool can read it. */
+    private var journalThread: Thread? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -72,6 +76,12 @@ class ProxyService : Service() {
             }
             ACTION_RELOAD -> {
                 startForeground(NOTIFICATION_ID, notification("Перечитываю настройки…"))
+                // Several things ask for a rebuild at once — the tun switch, the network callback,
+                // the watchdog, the screen — and every one of them used to start its own restart.
+                // One rebuild per second is enough for all of them.
+                val now = System.currentTimeMillis()
+                if (now - lastReload < 1_000) return START_STICKY
+                lastReload = now
                 // Reload is also how a stopped service gets asked to come up (the main screen
                 // toggles the mode that way). When there is no kernel yet there is nothing to
                 // replace — and a "replace" alone would never bind the front ports, so the
@@ -90,6 +100,10 @@ class ProxyService : Service() {
 
     /** Front ports, wake lock, watchdogs and the kernel itself — a start from nothing. */
     private fun startEverything(): Boolean {
+        // a kernel left over from a killed app instance still holds the ports, and the new one
+        // then binds nothing while the old one serves a config nobody remembers. This is the one
+        // moment when a stray can be told apart from a restart in flight.
+        killStrayKernels()
         startFrontPorts()
         val started = runCatching { launchKernel() }
         started.onSuccess {
@@ -97,6 +111,7 @@ class ProxyService : Service() {
             watchNetwork()
             watchHealth()
             watchTraffic()
+            watchJournal()
         }
         started.onFailure { fail(it.message ?: "ядро не запустилось") }
         return started.isSuccess
@@ -305,6 +320,23 @@ class ProxyService : Service() {
     }
 
     /**
+     * Keep a copy of the journal where it can be read from a computer.
+     *
+     * Fifteen seconds is often enough to catch a failure and rare enough to be free; the file is
+     * rewritten, not appended, so it never grows into something nobody will open.
+     */
+    private fun watchJournal() {
+        if (journalThread?.isAlive == true) return
+        journalThread = Thread {
+            while (true) {
+                Thread.sleep(15_000)
+                runCatching { JournalFile.write(this, State.lines.joinToString("\n")) }
+            }
+        }.apply { isDaemon = true }
+        journalThread?.start()
+    }
+
+    /**
      * Follow the kernel's counters for as long as it lives.
      *
      * The reading resets them, so the numbers move out of the kernel and into this app's sums in
@@ -386,9 +418,6 @@ class ProxyService : Service() {
             // put it at with dup2 — a number Java never chose (see FdClear)
             if (tunFd >= 0) put("XRAY_TUN_FD", FdClear.tunFdInChild.toString())
         }
-        // a kernel left over from a killed app instance still holds the ports, and the new one
-        // then binds nothing while the old one serves a config nobody remembers
-        killStrayKernels()
         val spawned = FdClear.spawn(
             binary.absolutePath,
             listOf("run", "-c", configFile.absolutePath),
@@ -407,6 +436,10 @@ class ProxyService : Service() {
         State.sessionDown = 0
         reader = Thread {
             tailKernelLog(spawned, from)
+            // A kernel that has already been replaced owns nothing: without this the old reader
+            // reported "the kernel died" right after the new one started, took the tun interface
+            // down with it, and the next restart brought it back — the flap in the journal.
+            if (kernel !== spawned) return@Thread
             // the kernel is gone: say so, unless we are the ones who replaced it
             State.running = false
             State.ready = false
