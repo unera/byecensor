@@ -153,6 +153,29 @@ proxy settings at all on Android, and neither does YouTube; WhatsApp's proxy fea
 protocol, not SOCKS5. With tun mode on, this paragraph stops applying — everything is carried — and
 the price is the VPN badge described above.
 
+## Android pitfalls worth remembering
+
+Each of these cost an evening, and each looks like something else from the outside.
+
+- **A child process inherits nothing.** Java's launcher gives a child stdio only, and clearing
+  `FD_CLOEXEC` is not enough — the descriptor is gone anyway. The kernel is started by our own
+  `fork` + `dup2` + `execve` (`app/src/main/cpp/fdpass.c`) precisely so the tun descriptor can be
+  handed over as `XRAY_TUN_FD=3`.
+- **An app excluded from a VPN stays bound to a network that no longer exists.** After tun mode is
+  switched off, the process can be left with a network that has no DNS: `x.uvw.ru` resolves from
+  every other app and not from this one, and any child started from here inherits the hole.
+  `bindProcessToNetwork(null)` when the interface goes down and before each start repairs it.
+- **Never do kernel work on the main thread.** Starting the mieru client waits for its port and
+  stopping the kernel waits for its process; both on the main thread is an ANR the first time
+  somebody taps a profile. All of it runs on one worker (`kernel-rebuild`).
+- **A list rebuilt on a timer swallows taps.** Rebuilding the configuration list every second meant
+  a tap could land on a view that was already being discarded, and "switch profile" needed twenty
+  taps. Rebuild only when the content actually changed.
+- **The mieru client cannot resolve a server name on Android** (a Go child looks in
+  `/etc/resolv.conf`; names live in netd). A profile with `domainName` connects to nothing while
+  the same profile with `ipAddress` works. The app resolves the name itself and hands the client
+  an address, keeping the name in the stored profile.
+
 ## Licence
 
 The app code is MIT. The Xray kernel is downloaded at build time and carries its own licence
