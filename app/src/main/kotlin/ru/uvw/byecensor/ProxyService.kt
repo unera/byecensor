@@ -408,7 +408,7 @@ class ProxyService : Service() {
             // going into an interface nobody reads, and every app reports "no network" with
             // nothing on the screen explaining why. The interface goes down with the kernel.
             if (!replacing && TunService.State.up) {
-                State.log("tun: ядро остановилось — снимаю интерфейс, иначе телефон останется без сети")
+                State.log("ошибка: ядро остановилось — снимаю tun, иначе телефон останется без сети")
                 runCatching { TunService.stop(this) }
             }
             if (!replacing) notify("Ядро остановилось")
@@ -437,7 +437,7 @@ class ProxyService : Service() {
                 // same black hole, caught in time: an interface with nothing behind it is worse
                 // than no tunnel at all
                 if (TunService.State.up) {
-                    State.log("tun: ядро не поднялось — снимаю интерфейс")
+                    State.log("ошибка: ядро не поднялось — снимаю tun")
                     runCatching { TunService.stop(this) }
                 }
                 notify("Ядро не открыло порт $port")

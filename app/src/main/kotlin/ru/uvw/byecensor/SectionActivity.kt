@@ -609,6 +609,32 @@ class SectionActivity : AppCompatActivity() {
     }
 
     /**
+     * The journal, with the lines that matter in colour.
+     *
+     * Three voices write here — the app, the xray kernel and the mieru client — and a reader
+     * scrolling for the one line that explains a failure should not have to parse all three. The
+     * classifier is [ru.uvw.byecensor.logic.Journal]; this only paints what it decided.
+     */
+    private fun coloured(lines: List<String>): CharSequence {
+        if (lines.isEmpty()) return "пока пусто"
+        val builder = android.text.SpannableStringBuilder()
+        for (line in lines) {
+            val start = builder.length
+            builder.append(line).append('\n')
+            val colour = when (ru.uvw.byecensor.logic.Journal.level(line)) {
+                ru.uvw.byecensor.logic.Journal.Level.ERROR -> "#e0574f"
+                ru.uvw.byecensor.logic.Journal.Level.WARN -> "#e0b341"
+                ru.uvw.byecensor.logic.Journal.Level.INFO -> null
+            } ?: continue
+            builder.setSpan(
+                android.text.style.ForegroundColorSpan(Color.parseColor(colour)),
+                start, builder.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+        }
+        return builder
+    }
+
+    /**
      * The kernel's own words, in a box that scrolls on its own.
      *
      * The refresh square sits in the header, not in the flow: a button that scrolls away with the
@@ -618,7 +644,7 @@ class SectionActivity : AppCompatActivity() {
         header(title(), R.drawable.ic_refresh) { recreate() }
         val lines = ProxyService.State.lines.takeLast(200)
         val text = TextView(this).apply {
-            this.text = lines.joinToString("\n").ifBlank { "пока пусто" }
+            this.text = coloured(lines)
             textSize = 12f
             setTextColor(Color.parseColor("#9a9a9a"))
             setTypeface(android.graphics.Typeface.MONOSPACE)

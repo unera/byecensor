@@ -34,7 +34,7 @@ class TunService : VpnService() {
             // no consent, or the system refused: the switch goes back and the app says why
             State.fd = -1
             ProxyService.State.error = "нет разрешения на VPN: туннель не поднялся"
-            ProxyService.State.log("tun: establish() вернул null — разрешение не выдано")
+            ProxyService.State.log("ошибка: разрешение на VPN не выдано — tun не поднялся")
             stopSelf()
             return START_NOT_STICKY
         }
