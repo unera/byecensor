@@ -56,7 +56,17 @@ class ProxyService : Service() {
     /** Set while we are deliberately replacing the kernel, so its exit is not reported as a crash. */
     @Volatile private var replacing = false
     /** When the kernel was last rebuilt, so a burst of requests collapses into one. */
-    private var lastReload = 0L
+    @Volatile private var lastReload = 0L
+    /**
+     * One rebuild at a time.
+     *
+     * Restarts are asked for from four places at once — the tun switch, the network callback, the
+     * health watchdog and the screen — and they run on different threads. Interleaved, they killed
+     * each other's children: the second start's `stopMieru()` shot the client the first start had
+     * just brought up, and the uplink stayed dead while the kernel looked alive. The lock is
+     * reentrant, so `replaceKernel` can still call `stopKernel` and `launchKernel` inside it.
+     */
+    private val restartLock = Any()
     /** The user-facing ports, held open across kernel restarts. */
     private val frontPorts = mutableListOf<FrontPort>()
     /** Reads the kernel's traffic counters while it runs. */
@@ -91,7 +101,7 @@ class ProxyService : Service() {
                 if (kernel == null) {
                     return if (startEverything()) START_STICKY else START_NOT_STICKY
                 }
-                replaceKernel()
+                synchronized(restartLock) { replaceKernel() }
                 return START_STICKY
             }
         }
@@ -100,8 +110,16 @@ class ProxyService : Service() {
         return if (startEverything()) START_STICKY else START_NOT_STICKY
     }
 
-    /** Front ports, wake lock, watchdogs and the kernel itself — a start from nothing. */
-    private fun startEverything(): Boolean {
+    /**
+     * Front ports, wake lock, watchdogs and the kernel itself — a start from nothing.
+     *
+     * The lock is here and not at the call sites: every path that can bring the kernel up goes
+     * through these two functions, and a rebuild that overlaps another is what left the mieru
+     * client killed by the next restart's `stopMieru()`.
+     */
+    private fun startEverything(): Boolean = synchronized(restartLock) { startEverythingLocked() }
+
+    private fun startEverythingLocked(): Boolean {
         // a kernel left over from a killed app instance still holds the ports, and the new one
         // then binds nothing while the old one serves a config nobody remembers. This is the one
         // moment when a stray can be told apart from a restart in flight.
@@ -121,7 +139,9 @@ class ProxyService : Service() {
     }
 
     /** Replace a running kernel with one built from the current settings. */
-    private fun replaceKernel() {
+    private fun replaceKernel() = synchronized(restartLock) { replaceKernelLocked() }
+
+    private fun replaceKernelLocked() {
         stopKernel(replacing = true)
         // a service that was restarted by ACTION_RELOAD has no front ports yet, and without them
         // the new kernel is unreachable even though it is running
@@ -167,7 +187,7 @@ class ProxyService : Service() {
                 if (System.currentTimeMillis() - lastNetworkRestart < 3_000) return
                 lastNetworkRestart = System.currentTimeMillis()
                 State.log("сеть сменилась: перезапускаю ядро")
-                replaceKernel()
+                synchronized(restartLock) { replaceKernel() }
             }
         }
         runCatching { manager.registerDefaultNetworkCallback(callback) }
@@ -192,7 +212,7 @@ class ProxyService : Service() {
                     if (failures >= 2 && kernel != null) {
                         State.log("ошибка: туннель не отвечает дважды (${answer?.text ?: "нет ответа"}) — перезапускаю ядро")
                         failures = 0
-                        replaceKernel()
+                        synchronized(restartLock) { replaceKernel() }
                     }
                 }
             }
