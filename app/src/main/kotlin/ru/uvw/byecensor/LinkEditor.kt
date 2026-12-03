@@ -81,7 +81,10 @@ object LinkEditor {
                     else -> {
                         store.replace(server, parsed)
                         dialog.dismiss()
-                        onSaved(parsed)
+                        // after the dialog window is gone: a screen that rebuilds itself in the
+                        // same breath as a dialog closing loses the rebuild, and the list under it
+                        // keeps showing the old name until the person leaves and comes back
+                        input.post { onSaved(parsed) }
                     }
                 }
             }

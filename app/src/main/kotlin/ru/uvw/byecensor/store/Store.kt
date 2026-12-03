@@ -136,14 +136,19 @@ class Store(context: Context) {
             .takeIf { it >= 0 } ?: list.indexOfFirst { signature(it) == signature(old) }
         val selected = prefs.getString("selected", null)
         if (index >= 0) list[index] = edited else list.add(edited)
-        // One entry per server, and the edited one wins: it is the answer to the question the person
-        // just answered. Iterating in list order made an older twin look first and the edit vanish,
-        // which is exactly how "сохранил, а имя прежнее" happened with duplicates in the store.
-        val ordered = listOf(edited) + list.filter { it !== edited }
+        // One entry per server, and the edited one wins — but it keeps its place. Making it first
+        // was the easy half of that promise, and it shuffled the list under the person's finger.
+        val claimed = mutableSetOf(signature(edited))
         val unique = mutableListOf<Server>()
-        val seen = mutableSetOf<String>()
-        for (server in ordered) {
-            if (seen.add(signature(server))) unique.add(server)
+        for (server in list) {
+            if (server === edited) {
+                unique.add(server)
+                continue
+            }
+            val key = signature(server)
+            if (key in claimed) continue
+            claimed.add(key)
+            unique.add(server)
         }
         servers = unique
         ProxyService.State.log(
