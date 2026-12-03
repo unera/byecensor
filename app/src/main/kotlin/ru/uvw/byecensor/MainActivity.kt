@@ -932,6 +932,10 @@ class MainActivity : AppCompatActivity() {
 
     /** Download the configured file through the tunnel and report the rate. */
     private fun testSpeed() {
+        if (!ProxyService.State.ready) {
+            result.text = "прокси ещё поднимается — нажми через пару секунд"
+            return
+        }
         pending("измеряю скорость…")
         setProbesBusy(true)
         Thread {
@@ -1026,6 +1030,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun testProxy() {
+        if (!ProxyService.State.ready) {
+            result.text = "прокси ещё поднимается — нажми через пару секунд"
+            return
+        }
         pending("проверяю прокси…")
         setProbesBusy(true)
         val run = startProbeRun()
