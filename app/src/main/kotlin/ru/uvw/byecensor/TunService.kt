@@ -19,6 +19,9 @@ import ru.uvw.byecensor.store.Store
  * excluded from the interface — the kernel's own uplink must leave through the physical network,
  * or every packet would come back into the tunnel it just left.
  */
+/** What the interface needs, given what the person asked and what the system has. */
+enum class TunAct { START, STOP, NONE }
+
 class TunService : VpnService() {
     private var tun: ParcelFileDescriptor? = null
 
@@ -89,7 +92,7 @@ class TunService : VpnService() {
         // keeps the tun alive on its own. That is exactly how the switch came to read "off" while
         // the whole phone was still tunneled. So the kernel is rebuilt without the tun — its copy
         // dies with the process — and the system is asked afterwards whether the interface is gone.
-        if (was >= 0 || isUp(this)) {
+        if (was >= 0) {
             ProxyService.State.log("tun: интерфейс закрыт")
             runCatching { ProxyService.reload(this, "tun снят") }
         }
@@ -120,74 +123,37 @@ class TunService : VpnService() {
             val store = Store(context)
             val consent = runCatching { VpnService.prepare(context) }.getOrNull()
             val wanted = store.viaServer && store.tunMode && consent == null
-            val up = isUp(context)
-            when {
-                wanted && !up -> runCatching { start(context) }
-                !wanted && up -> runCatching { stop(context) }
+            when (decide(wanted, isUp())) {
+                TunAct.START -> runCatching { start(context) }
+                TunAct.STOP -> runCatching { stop(context) }
+                TunAct.NONE -> Unit
             }
         }
-
-        /** What the system last told us about our VPN network; maintained by [watch]. */
-        @Volatile private var systemUp = false
-        @Volatile private var watching = false
 
         /**
-         * Subscribe to the system's own view of our VPN network — once, for the life of the process.
-         *
-         * The interface outlives our descriptor (see [shut]), so our flag cannot be trusted, and
-         * asking the system every second costs a binder round trip each tick for a value that only
-         * changes on two events. A callback gives both events and nothing in between.
+         * What to do with the interface: a pure decision, so the four cases can be tested without
+         * the framework. Getting this wrong is how the interface and the switch drift apart.
          */
-        fun watch(context: Context) {
-            if (watching) return
-            val manager = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
-            val request = android.net.NetworkRequest.Builder()
-                .addTransportType(android.net.NetworkCapabilities.TRANSPORT_VPN)
-                .build()
-            val callback = object : android.net.ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: android.net.Network) {
-                    systemUp = true
-                    ProxyService.State.log("tun: система показывает VPN")
-                }
-
-                override fun onLost(network: android.net.Network) {
-                    systemUp = false
-                    ProxyService.State.log("tun: система больше не показывает VPN")
-                }
-
-                override fun onCapabilitiesChanged(
-                    network: android.net.Network,
-                    capabilities: android.net.NetworkCapabilities,
-                ) {
-                    systemUp = isOurs(capabilities)
-                }
-            }
-            synchronized(this) {
-                if (watching) return
-                runCatching { manager.registerNetworkCallback(request, callback) }
-                    .onSuccess { watching = true }
-            }
+        fun decide(wanted: Boolean, up: Boolean): TunAct = when {
+            wanted && !up -> TunAct.START
+            !wanted && up -> TunAct.STOP
+            else -> TunAct.NONE
         }
 
-        private fun isOurs(capabilities: android.net.NetworkCapabilities): Boolean =
-            capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) &&
-                (android.os.Build.VERSION.SDK_INT < 29 ||
-                    capabilities.ownerUid == android.os.Process.myUid())
+
 
         /**
          * Is the interface really there?
          *
-         * Our own record is the answer: the process holds the interface while [tun] is open, and
-         * since [shut] rebuilds the kernel (which is what actually drops the interface) the record
-         * stays honest.
+         * Our own record is the answer, and it is honest because [shut] rebuilds the kernel — the
+         * interface dies with the process that held a duplicate of the descriptor.
          *
-         * The system is not asked here on purpose. We exclude our own app from the tunnel — it
-         * carries the uplink, so it must not be tunneled itself — and an excluded app is not shown
-         * the VPN network it is excluded from: the callback below never fires for our own tunnel,
-         * and a direct query answers "no VPN" while the phone is fully tunneled. That is exactly
-         * how the pill came to say "vpn не поднят" over a working tunnel.
+         * The system is not asked here: a network callback does not deliver our own VPN network to
+         * us (we are excluded from it, since the app carries the uplink), so it looked "down" over
+         * a working tunnel. A direct query would see it, but it costs a binder round trip and this
+         * is called on the screen's tick. Asking once is [verifyGone]'s job.
          */
-        fun isUp(context: Context): Boolean = State.up || systemUp
+        fun isUp(): Boolean = State.up
 
         /**
          * Ask the system once — not on a timer — whether an interface of ours is still there.
@@ -196,10 +162,16 @@ class TunService : VpnService() {
          * and that is the one case where our own record can be wrong.
          */
         fun verifyGone(context: Context) {
+            // the tunnel may have been asked for again between the teardown and this check
+            if (State.up || Store(context).tunMode) return
             val manager = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+            // getAllNetworks() is not filtered by uid, and a VPN's owner is shown its own network,
+            // so our leftover interface is visible here even though a callback would not see it
             val still = runCatching {
                 manager.allNetworks.any { network ->
-                    manager.getNetworkCapabilities(network)?.let { isOurs(it) } == true
+                    val capabilities = manager.getNetworkCapabilities(network) ?: return@any false
+                    capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) &&
+                        capabilities.ownerUid == android.os.Process.myUid()
                 }
             }.getOrDefault(false)
             if (!still) return

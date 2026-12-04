@@ -86,14 +86,6 @@ class ProxyService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    override fun onCreate() {
-        super.onCreate()
-        // The service lives as long as the proxy does, so it is the right place to hold the
-        // subscription to the system's view of our VPN network — one callback for the whole life of
-        // the process instead of a query on every screen tick.
-        runCatching { TunService.watch(this) }
-    }
-
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // A reload is one command, not "stop" followed by "start": two commands race, and the
         // start can land in the instance that is already dying — which is exactly what made the

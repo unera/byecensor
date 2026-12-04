@@ -591,7 +591,7 @@ class MainActivity : AppCompatActivity() {
         clock.text = if (ready) uptime() else "00:00:00"
         // the tun interface is the one thing the pill has to mention on its own: in tun mode the
         // proxy is up for every app on the phone, and in "vpn не поднят" nothing is tunneled at all
-        val tunUp = TunService.isUp(this)
+        val tunUp = TunService.isUp()
         val tunMark = when {
             // with the button off there is no tun by design, and saying so on every glance would
             // only teach the person to ignore this line
