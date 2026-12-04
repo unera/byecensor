@@ -54,7 +54,8 @@ class MainActivity : AppCompatActivity() {
     /** Слева от кнопки — эта сессия, справа — всего с последнего сброса. */
     private var sessionTraffic: TrafficColumn? = null
     private var totalTraffic: TrafficColumn? = null
-    private var expanded = true
+    /** Open or folded, as the person left it last time. */
+    private var expanded = false
     private val ticker = Handler(Looper.getMainLooper())
     /** Last measured latency per configuration id, in milliseconds. */
     private val latency = mutableMapOf<String, Int>()
@@ -80,6 +81,8 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(this)
+        // the list opens or stays folded exactly as the person left it
+        expanded = store.listExpanded
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#0b0b0b"))
@@ -447,6 +450,7 @@ class MainActivity : AppCompatActivity() {
             isClickable = true
             setOnClickListener {
                 expanded = !expanded
+                store.listExpanded = expanded
                 refreshConfigs()
             }
             layoutParams = LinearLayout.LayoutParams(

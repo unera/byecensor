@@ -262,6 +262,16 @@ class Store(context: Context) {
         set(value) = prefs.edit().putBoolean("tun-mode", value).apply()
 
     /**
+     * Whether the list of profiles on the main screen is open.
+     *
+     * It is a view state, but it is the person's view state: folding the list and coming back to
+     * find it unfolded again is the kind of small surprise that never stops being annoying.
+     */
+    var listExpanded: Boolean
+        get() = prefs.getBoolean("list-expanded", true)
+        set(value) = prefs.edit().putBoolean("list-expanded", value).apply()
+
+    /**
      * Domains that must not go through the server.
      *
      * A list rather than a preset: `ru` covers a country in one word, and a person who wants their
