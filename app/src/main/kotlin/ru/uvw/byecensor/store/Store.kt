@@ -95,6 +95,10 @@ class Store(context: Context) {
      * running the old one, and leaving the screen looked like nothing had changed.
      */
     fun select(server: Server) {
+        // Choosing the server that is already chosen changes nothing. Marking the config stale
+        // here would rebuild the kernel on the way back to the main screen and drop every
+        // connection — a tap on the active profile must be a no-op, not a reconnect.
+        if (prefs.getString("selected", null) == server.id) return
         prefs.edit().putString("selected", server.id).apply()
         configDirty = true
     }

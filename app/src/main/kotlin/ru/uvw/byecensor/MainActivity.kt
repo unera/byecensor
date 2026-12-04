@@ -693,9 +693,12 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(if (active) Color.parseColor("#2a6bd4") else Color.parseColor("#171717"))
             isClickable = true
             setOnClickListener {
+                // the tap says "use this one", and using the one in use is not a reason to
+                // rebuild anything: tapping the active profile must not reconnect
+                val alreadyActive = store.selected()?.id == server.id
                 store.select(server)
                 // a running kernel holds the old server: restart it so the tap does what it says
-                if (ProxyService.State.running) {
+                if (!alreadyActive && ProxyService.State.running) {
                     runCatching { ProxyService.reload(this@MainActivity, "смена профиля") }
                     result.text = "переключаю на ${server.title()}…"
                     // a different server is a rebuild like any other: the button waits it out
@@ -818,9 +821,10 @@ class MainActivity : AppCompatActivity() {
             }
         } else if (!active) {
             action("Сделать активным") {
+                val alreadyActive = store.selected()?.id == server.id
                 store.select(server)
-                if (running) {
-                    runCatching { ProxyService.reload(this) }
+                if (!alreadyActive && running) {
+                    runCatching { ProxyService.reload(this, "смена профиля") }
                     armTransition()
                 }
                 refresh()
