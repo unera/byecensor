@@ -88,7 +88,16 @@ class Store(context: Context) {
         return list.firstOrNull { it.id == id } ?: list.firstOrNull()
     }
 
-    fun select(server: Server) = prefs.edit().putString("selected", server.id).apply()
+    /**
+     * Make this server the active one — and say that the kernel's config is now stale.
+     *
+     * Without the second half a new profile became "active" only in the list: the kernel kept
+     * running the old one, and leaving the screen looked like nothing had changed.
+     */
+    fun select(server: Server) {
+        prefs.edit().putString("selected", server.id).apply()
+        configDirty = true
+    }
 
     /**
      * Add servers from a pasted text, skipping the ones already known.
@@ -97,7 +106,10 @@ class Store(context: Context) {
      */
     fun add(servers: List<Server>): Int {
         val (list, added) = ServerList.add(this.servers, servers)
-        if (added > 0) this.servers = list
+        if (added > 0) {
+            this.servers = list
+            configDirty = true
+        }
         return added
     }
 
@@ -111,6 +123,7 @@ class Store(context: Context) {
         val wasSelected = prefs.getString("selected", null) == old.id
         val replaced = ServerList.replace(servers, old, edited)
         servers = replaced
+        configDirty = true
         // The edit may have changed the signature into one that already existed, in which case the
         // list keeps the surviving entry and not necessarily this object. Selecting the edited id
         // blindly would leave the app with a selection that no longer exists — and `selected()`

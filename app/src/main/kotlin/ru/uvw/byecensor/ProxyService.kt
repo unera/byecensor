@@ -56,7 +56,14 @@ class ProxyService : Service() {
     /** Set while we are deliberately replacing the kernel, so its exit is not reported as a crash. */
     @Volatile private var replacing = false
     /** When the kernel was last rebuilt, so a burst of requests collapses into one. */
-    @Volatile private var lastReload = 0L
+    /**
+     * The last rebuild someone asked for, waiting its turn.
+     *
+     * Rebuilds are serialised, and a request that arrived during one used to be dropped for good —
+     * which is why "добавил профиль, вышел с экрана" sometimes left the old one running with
+     * nothing to show for it. Now the request is remembered and the worker does one more pass.
+     */
+    @Volatile private var pendingRebuild = false
     /**
      * One rebuild at a time.
      *
@@ -100,28 +107,9 @@ class ProxyService : Service() {
             }
             ACTION_RELOAD -> {
                 startForeground(NOTIFICATION_ID, notification("Перечитываю настройки…"))
-                // Several things ask for a rebuild at once — the tun switch, the network callback,
-                // the watchdog, the screen — and every one of them used to start its own restart.
-                // One rebuild per second is enough for all of them.
                 val reason = intent.getStringExtra(EXTRA_REASON) ?: "без причины"
-                val now = System.currentTimeMillis()
-                if (now - lastReload < 1_000) {
-                    State.log("перезапуск: $reason — пропущен, только что перезапускали")
-                    return START_STICKY
-                }
-                lastReload = now
                 State.log("перезапуск: $reason")
-                // Reload is also how a stopped service gets asked to come up (the main screen
-                // toggles the mode that way). When there is no kernel yet there is nothing to
-                // replace — and a "replace" alone would never bind the front ports, so the
-                // kernel would listen on a port nothing is pointed at.
-                rebuilds.execute {
-                    if (kernel == null) {
-                        startEverything()
-                    } else {
-                        replaceKernel()
-                    }
-                }
+                requestRebuild()
                 return START_STICKY
             }
         }
@@ -140,6 +128,25 @@ class ProxyService : Service() {
      * client killed by the next restart's `stopMieru()`.
      */
     private fun startEverything(): Boolean = synchronized(restartLock) { startEverythingLocked() }
+
+    /**
+     * One rebuild at a time, and never a forgotten one.
+     *
+     * Reload is also how a stopped service gets asked to come up: with no kernel there is nothing
+     * to replace, and a "replace" alone would never bind the front ports — so a bare start is the
+     * right move there.
+     */
+    private fun requestRebuild() {
+        pendingRebuild = true
+        rebuilds.execute {
+            while (pendingRebuild) {
+                pendingRebuild = false
+                runCatching {
+                    if (kernel == null) startEverything() else replaceKernel()
+                }
+            }
+        }
+    }
 
     private fun startEverythingLocked(): Boolean {
         // An app that was excluded from a VPN keeps the network binding that exclusion made, and
