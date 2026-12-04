@@ -209,6 +209,10 @@ class ProxyService : Service() {
     private var healthThread: Thread? = null
     /** When the kernel was last restarted because the network changed. */
     private var lastNetworkRestart = 0L
+    /** The transport the kernel was built for; -1 until the first callback. */
+    private var networkTransport = -1
+    /** When the default network went away; a new one after that is a real change. */
+    private var networkLostAt = 0L
 
     private fun watchNetwork() {
         if (networkCallback != null) return
@@ -235,13 +239,40 @@ class ProxyService : Service() {
                     State.log("сеть доступна, но ядро только запущено — перезапуск не нужен")
                     return
                 }
+                // The default network is announced again and again on a flapping mobile link —
+                // each announcement used to rebuild the kernel, and the app's "время подключения"
+                // never got past a few minutes. A rebuild is only right when the *kind* of link
+                // changed, or when the old one actually went away: the same transport, still
+                // there, carries the traffic a fresh kernel would carry.
+                val transport = transportOf(capabilities)
+                val lost = System.currentTimeMillis() - networkLostAt < 30_000
+                if (transport == networkTransport && !lost) {
+                    State.log("сеть доступна, вид связи не менялся — перезапуск не нужен")
+                    return
+                }
+                networkTransport = transport
                 lastNetworkRestart = System.currentTimeMillis()
                 State.log("сеть сменилась: перезапускаю ядро")
                 rebuilds.execute { replaceKernel() }
             }
+
+            override fun onLost(network: android.net.Network) {
+                val capabilities = runCatching { manager.getNetworkCapabilities(network) }.getOrNull()
+                if (capabilities?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true) return
+                networkLostAt = System.currentTimeMillis()
+            }
         }
         runCatching { manager.registerDefaultNetworkCallback(callback) }
         networkCallback = callback
+    }
+
+    /** Wi-Fi, mobile data or a wire — enough to tell a real change from a repeated announcement. */
+    private fun transportOf(capabilities: android.net.NetworkCapabilities): Int = when {
+        capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> 1
+        capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> 2
+        capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> 3
+        capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_BLUETOOTH) -> 4
+        else -> 0
     }
 
     private fun watchHealth() {
@@ -866,8 +897,14 @@ class ProxyService : Service() {
 
         private val STAMPED = Regex("""^\d{4}[-/]\d{2}[-/]\d{2}""")
 
+        /**
+         * The journal's own clock, in UTC.
+         *
+         * The kernel writes UTC and we wrote local time, so one file carried two clocks and events
+         * an hour apart looked adjacent. Same file, one clock.
+         */
         private fun now(): String =
-            java.time.LocalTime.now().format(
+            java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).format(
                 java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"),
             )
     }
