@@ -49,7 +49,18 @@ class ExportJournalActivity : Activity() {
         } else {
             val onlyApp = param("only") == "app"
             val lines = if (onlyApp) ProxyService.State.own else ProxyService.State.lines
-            lines.joinToString("\n").ifBlank { "журнал пуст" }
+            // events first: they are short, they are what one reads after an incident, and in the
+            // journal proper they are buried under per-connection lines within minutes
+            val events = ProxyService.State.events.joinToString("\n")
+            buildString {
+                if (events.isNotBlank()) {
+                    appendLine("=== события (последние ${ProxyService.State.events.size}) ===")
+                    appendLine(events)
+                    appendLine()
+                    appendLine("=== журнал ===")
+                }
+                append(lines.joinToString("\n").ifBlank { "журнал пуст" })
+            }
         }
 
         val (folder, name) = destination(what)

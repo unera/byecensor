@@ -84,6 +84,13 @@ class ProxyService : Service() {
     private val rebuilds = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "kernel-rebuild").apply { isDaemon = true }
     }
+    /** Timers for the probe chain; one thread is plenty for three probes. */
+    private val scheduler = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { runnable ->
+        Thread(runnable, "probe-chain").apply { isDaemon = true }
+    }
+    /** Bumped on every network event: a probe that sees a stale token does nothing. */
+    private val chain = java.util.concurrent.atomic.AtomicInteger(0)
+    private var chainStart = 0L
     /** The user-facing ports, held open across kernel restarts. */
     private val frontPorts = mutableListOf<FrontPort>()
     /** Reads the kernel's traffic counters while it runs. */
@@ -108,13 +115,13 @@ class ProxyService : Service() {
             ACTION_RELOAD -> {
                 startForeground(NOTIFICATION_ID, notification("Перечитываю настройки…"))
                 val reason = intent.getStringExtra(EXTRA_REASON) ?: "без причины"
-                State.log("перезапуск: $reason")
+                State.event("перезапуск: $reason")
                 requestRebuild()
                 return START_STICKY
             }
         }
         if (kernel != null) return START_STICKY
-        State.log("запуск службы")
+        State.event("запуск службы")
         startForeground(NOTIFICATION_ID, notification("Запускаю ядро…"))
         rebuilds.execute { startEverything() }
         return START_STICKY
@@ -252,18 +259,109 @@ class ProxyService : Service() {
                 }
                 networkTransport = transport
                 lastNetworkRestart = System.currentTimeMillis()
-                State.log("сеть сменилась: перезапускаю ядро")
-                rebuilds.execute { replaceKernel() }
+                // Not a restart on the spot: a network event is a reason to *check*, because most
+                // of them (a new cell, a repeated announcement) leave the tunnel working. The chain
+                // probes through the proxy three times and rebuilds only if all three fail.
+                networkEvent("сменился вид связи (${nameOf(transport)})")
             }
 
             override fun onLost(network: android.net.Network) {
                 val capabilities = runCatching { manager.getNetworkCapabilities(network) }.getOrNull()
                 if (capabilities?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true) return
                 networkLostAt = System.currentTimeMillis()
+                networkEvent("сеть пропала")
+            }
+
+            override fun onLinkPropertiesChanged(
+                network: android.net.Network,
+                linkProperties: android.net.LinkProperties,
+            ) {
+                // address or DNS change: the phone moved to another network that looks like the
+                // same kind of link, which a transport comparison alone would miss
+                val capabilities = runCatching { manager.getNetworkCapabilities(network) }.getOrNull()
+                if (capabilities?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true) return
+                networkEvent("сменились свойства канала (${linkProperties.interfaceName})")
             }
         }
         runCatching { manager.registerDefaultNetworkCallback(callback) }
         networkCallback = callback
+    }
+
+    private fun nameOf(transport: Int): String = when (transport) {
+        1 -> "Wi-Fi"
+        2 -> "мобильная"
+        3 -> "Ethernet"
+        4 -> "Bluetooth"
+        else -> "другая"
+    }
+
+    /**
+     * Verify, do not assume.
+     *
+     * A probe is cheap (a SOCKS request through the tunnel); a restart is expensive — it drops
+     * every connection on the phone. So an event starts a chain: probes at 5, 10 and 15 seconds,
+     * the first success ends it, and only three failures in a row are worth a rebuild. A new event
+     * cancels the running chain and starts a fresh one.
+     */
+    private fun networkEvent(what: String) {
+        State.event("сеть: $what")
+        if (kernel == null) return
+        val token = chain.getAndIncrement()
+        chainStart = System.currentTimeMillis()
+        scheduleProbe(token, attempt = 0)
+    }
+
+    private fun scheduleProbe(token: Int, attempt: Int) {
+        val delays = longArrayOf(5_000, 10_000, 15_000)
+        if (attempt >= delays.size) {
+            afterFailedChain(token)
+            return
+        }
+        runCatching {
+            scheduler.schedule({
+                if (token != chain.get()) return@schedule
+                if (kernel == null) return@schedule
+                val store = Store(this)
+                val answer = runCatching {
+                    Probe.socks(store.port, store.user, store.password, timeoutMs = 3_000)
+                }.getOrNull()
+                if (answer?.ok == true) {
+                    State.event("сеть: проба прошла — туннель жив, ничего не трогаю")
+                    chain.getAndIncrement()
+                } else {
+                    State.event("сеть: проба не прошла (${answer?.text ?: "нет ответа"})")
+                    scheduleProbe(token, attempt + 1)
+                }
+            }, delays[attempt], java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
+    }
+
+    private fun afterFailedChain(token: Int) {
+        if (token != chain.get()) return
+        chain.getAndIncrement()
+        // The process keeps the network binding of the network it lost, and so do the children.
+        // Leaving home Wi-Fi is exactly that case: the kernel restarts into a dead binding and
+        // nothing works until the binding is dropped.
+        runCatching {
+            getSystemService(ConnectivityManager::class.java)?.bindProcessToNetwork(null)
+        }
+        State.event("сеть: три пробы подряд не прошли — сбрасываю привязку и пересобираю ядро")
+        rebuilds.execute { replaceKernel() }
+        val confirm = chain.get()
+        runCatching {
+            scheduler.schedule({
+                if (confirm != chain.get()) return@schedule
+                val store = Store(this)
+                val ok = runCatching {
+                    Probe.socks(store.port, store.user, store.password, timeoutMs = 3_000)
+                }.getOrNull()?.ok == true
+                if (ok) {
+                    State.event("сеть: после пересборки туннель поднялся")
+                } else {
+                    State.event("сеть: после пересборки туннель молчит — жду следующего события")
+                }
+            }, 5_000, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
     }
 
     /** Wi-Fi, mobile data or a wire — enough to tell a real change from a repeated announcement. */
@@ -281,17 +379,22 @@ class ProxyService : Service() {
             val store = Store(this)
             var failures = 0
             while (kernel != null) {
-                Thread.sleep(45_000)
+                // the event chain is the fast path; this is the backstop for a tunnel that died
+                // without any event at all, so it may be slow — but not 45 seconds slow
+                Thread.sleep(20_000)
                 if (kernel == null) break
                 val answer = runCatching {
-                    Probe.socks(store.port, store.user, store.password, timeoutMs = 6000)
+                    Probe.socks(store.port, store.user, store.password, timeoutMs = 3_000)
                 }.getOrNull()
                 if (answer?.ok == true) {
                     failures = 0
                 } else {
                     failures += 1
                     if (failures >= 2 && kernel != null) {
-                        State.log("ошибка: туннель не отвечает дважды (${answer?.text ?: "нет ответа"}) — перезапускаю ядро")
+                        State.event("ошибка: туннель не отвечает дважды (${answer?.text ?: "нет ответа"}) — перезапускаю ядро")
+                        runCatching {
+                            getSystemService(ConnectivityManager::class.java)?.bindProcessToNetwork(null)
+                        }
                         failures = 0
                         rebuilds.execute { replaceKernel() }
                     }
@@ -892,6 +995,24 @@ class ProxyService : Service() {
 
         /** The journal without per-connection lines: what the app, the kernel and mieru *said*. */
         val own = CopyOnWriteArrayList<String>()
+
+        /**
+         * The last 200 things that happened to the connection, and nothing else.
+         *
+         * The journal is a single ring and per-connection lines bury everything within minutes — a
+         * question like "did the tunnel come back after we left the house?" had no answer in it.
+         * These are the lines worth keeping: restarts with their reason, network events, the tun,
+         * failures. They are never pushed out by traffic.
+         */
+        val events = CopyOnWriteArrayList<String>()
+
+        /** Record something that happened to the connection itself: it goes to both rings. */
+        fun event(line: String) {
+            log(line)
+            val stamped = if (STAMPED.containsMatchIn(line)) line else "${now()} $line"
+            events.add(stamped)
+            while (events.size > 200) events.removeAt(0)
+        }
 
         private val TRAFFIC = Regex("""\b(accepted|rejected)\s+(tcp|udp):""")
 
