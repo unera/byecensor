@@ -984,7 +984,8 @@ class ProxyService : Service() {
          * asks the local door with `only=app`.
          */
         fun log(line: String) {
-            val stamped = if (STAMPED.containsMatchIn(line)) line else "${now()} $line"
+            val (text, alreadyStamped) = localise(line)
+            val stamped = if (alreadyStamped || STAMPED.containsMatchIn(text)) text else "${now()} $text"
             lines.add(stamped)
             while (lines.size > 500) lines.removeAt(0)
             if (!TRAFFIC.containsMatchIn(stamped)) {
@@ -1009,7 +1010,8 @@ class ProxyService : Service() {
         /** Record something that happened to the connection itself: it goes to both rings. */
         fun event(line: String) {
             log(line)
-            val stamped = if (STAMPED.containsMatchIn(line)) line else "${now()} $line"
+            val (text, alreadyStamped) = localise(line)
+            val stamped = if (alreadyStamped || STAMPED.containsMatchIn(text)) text else "${now()} $text"
             events.add(stamped)
             while (events.size > 200) events.removeAt(0)
         }
@@ -1018,16 +1020,44 @@ class ProxyService : Service() {
 
         private val STAMPED = Regex("""^\d{4}[-/]\d{2}[-/]\d{2}""")
 
-        /**
-         * The journal's own clock, in UTC.
-         *
-         * The kernel writes UTC and we wrote local time, so one file carried two clocks and events
-         * an hour apart looked adjacent. Same file, one clock.
-         */
+        /** The journal's clock: the phone's own, so a person reads the time they live in. */
         private fun now(): String =
-            java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).format(
-                java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"),
-            )
+            java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
+
+        private val KERNEL_STAMP =
+            Regex("""^(\d{4})/(\d{2})/(\d{2}) (\d{2}):(\d{2}):(\d{2})(\.\d+)?""")
+
+        private val MIERU_STAMP =
+            Regex("""\d{4}-\d{2}-\d{2}T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?Z""")
+
+        /**
+         * Put every line on the phone's clock.
+         *
+         * The kernel stamps its lines in UTC (`2026/12/05 18:26:49.256`), the mieru client in ISO
+         * UTC, and the app writes local time: one file, three clocks, and a person reading it has to
+         * do arithmetic. The kernel line is rewritten and marked as already stamped; the client's
+         * own stamp is simply dropped, because the line gets the journal's stamp anyway.
+         */
+        internal fun localise(line: String): Pair<String, Boolean> {
+            KERNEL_STAMP.find(line)?.let { match ->
+                val (year, month, day, hour, minute, second) = match.destructured
+                val utc = runCatching {
+                    java.time.LocalDateTime.of(
+                        year.toInt(), month.toInt(), day.toInt(),
+                        hour.toInt(), minute.toInt(), second.toInt(),
+                    ).atOffset(java.time.ZoneOffset.UTC)
+                }.getOrNull() ?: return line to false
+                val local = utc.atZoneSameInstant(java.time.ZoneId.systemDefault())
+                val rest = line.substring(match.value.length)
+                val millis = match.groupValues[7]
+                return (java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss").format(local) + millis + rest) to true
+            }
+            MIERU_STAMP.find(line)?.let { match ->
+                // "mieru: 2026-12-05T18:26:49Z INFO ..." → "mieru: INFO ..." plus our own stamp
+                return line.removeRange(match.range).replace("  ", " ") to false
+            }
+            return line to false
+        }
     }
 
     companion object {
