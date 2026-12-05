@@ -116,6 +116,32 @@ object Probe {
         false
     }
 
+    /**
+     * The cheapest question there is: open a connection *through* the proxy and close it.
+     *
+     * The watchdog asks this every half a minute, and it does not need a page from ipify — it needs
+     * to know whether the tunnel carries packets at all. A SOCKS CONNECT to a known address answers
+     * exactly that: the greeting proves the local proxy takes our credentials, the reply proves the
+     * far end is reachable and the tunnel is alive. Nothing is downloaded, so a slow target cannot
+     * be mistaken for a dead tunnel.
+     */
+    fun ping(
+        socksPort: Int,
+        user: String,
+        password: String,
+        targetHost: String = "1.1.1.1",
+        targetPort: Int = 443,
+        timeoutMs: Int = 8000,
+    ): Result = try {
+        at("проверка через прокси")
+        open(socksPort, user, password, targetHost, targetPort, timeoutMs).use {
+            at("ответ получен")
+            Result(true, "туннель отвечает")
+        }
+    } catch (broken: Throwable) {
+        Result(false, broken.message ?: "туннель не ответил")
+    }
+
     fun socks(
         port: Int,
         user: String,

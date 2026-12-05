@@ -213,7 +213,10 @@ class ProxyService : Service() {
      * to mean "restart", because a single one is usually just a slow moment.
      */
     private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
-    private var healthThread: Thread? = null
+    /** Whether the watchdog cycle is running; it lives on the scheduler, not on a thread of its own. */
+    private val healthStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** Bumped when a verification is cancelled by a success; stale probes then do nothing. */
+    private val healthToken = java.util.concurrent.atomic.AtomicInteger(0)
     /** When the kernel was last restarted because the network changed. */
     private var lastNetworkRestart = 0L
     /** The transport the kernel was built for; -1 until the first callback. */
@@ -373,35 +376,66 @@ class ProxyService : Service() {
         else -> 0
     }
 
+    /**
+     * The backstop for a tunnel that died without any event at all.
+     *
+     * A single slow probe means nothing: through a long chain a request may take four seconds and
+     * still succeed. So a failed probe starts a verification, not a restart — three more probes at
+     * five, fifteen and twenty-five seconds, and only if all of them fail is the kernel rebuilt.
+     * A successful probe anywhere in the window ends it.
+     */
     private fun watchHealth() {
-        if (healthThread?.isAlive == true) return
-        healthThread = Thread {
-            val store = Store(this)
-            var failures = 0
-            while (kernel != null) {
-                // the event chain is the fast path; this is the backstop for a tunnel that died
-                // without any event at all, so it may be slow — but not 45 seconds slow
-                Thread.sleep(20_000)
-                if (kernel == null) break
-                val answer = runCatching {
-                    Probe.socks(store.port, store.user, store.password, timeoutMs = 3_000)
-                }.getOrNull()
-                if (answer?.ok == true) {
-                    failures = 0
-                } else {
-                    failures += 1
-                    if (failures >= 2 && kernel != null) {
-                        State.event("ошибка: туннель не отвечает дважды (${answer?.text ?: "нет ответа"}) — перезапускаю ядро")
-                        runCatching {
-                            getSystemService(ConnectivityManager::class.java)?.bindProcessToNetwork(null)
-                        }
-                        failures = 0
-                        rebuilds.execute { replaceKernel() }
-                    }
+        if (!healthStarted.compareAndSet(false, true)) return
+        scheduler.schedule({ healthCycle() }, IDLE_INTERVAL, java.util.concurrent.TimeUnit.SECONDS)
+    }
+
+    private fun healthCycle() {
+        if (kernel == null) {
+            healthStarted.set(false)
+            return
+        }
+        if (probeThroughTunnel()) {
+            scheduler.schedule({ healthCycle() }, IDLE_INTERVAL, java.util.concurrent.TimeUnit.SECONDS)
+            return
+        }
+        val token = healthToken.incrementAndGet()
+        val failures = java.util.concurrent.atomic.AtomicInteger(1)
+        State.event("ошибка: проба не прошла — проверяю ещё раз через 5, 15 и 25 секунд")
+        for (delay in VERIFY_DELAYS) {
+            scheduler.schedule({
+                if (token != healthToken.get() || kernel == null) return@schedule
+                if (probeThroughTunnel()) {
+                    // the tunnel answered after all: a slow moment, not a failure
+                    healthToken.incrementAndGet()
+                    State.event("ошибка: проба прошла со второй попытки — туннель жив")
+                    return@schedule
                 }
+                failures.incrementAndGet()
+            }, delay, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        scheduler.schedule({
+            if (token != healthToken.get() || kernel == null) return@schedule
+            if (failures.get() < VERIFY_DELAYS.size + 1) return@schedule
+            State.event("ошибка: туннель не отвечает ${failures.get()} пробы подряд — пересобираю ядро")
+            runCatching {
+                getSystemService(ConnectivityManager::class.java)?.bindProcessToNetwork(null)
             }
-        }.apply { isDaemon = true }
-        healthThread?.start()
+            rebuilds.execute { replaceKernel() }
+        }, VERIFY_TOTAL, java.util.concurrent.TimeUnit.SECONDS)
+    }
+
+    /**
+     * One connection through the proxy, nothing more.
+     *
+     * The watchdog runs every half a minute; it does not need a page from ipify to know that the
+     * tunnel carries packets, and a slow target would look exactly like a dead tunnel. A SOCKS
+     * CONNECT that succeeds is the whole answer.
+     */
+    private fun probeThroughTunnel(): Boolean {
+        val store = Store(this)
+        return runCatching {
+            Probe.ping(store.port, store.user, store.password, timeoutMs = PROBE_TIMEOUT_MS)
+        }.getOrNull()?.ok == true
     }
 
 
@@ -1086,6 +1120,13 @@ class ProxyService : Service() {
     }
 
     companion object {
+        /** Watchdog: idle interval, verification offsets and their total, probe timeout. */
+        private const val IDLE_INTERVAL = 30L
+        private val VERIFY_DELAYS = longArrayOf(5, 15, 25)
+        private const val VERIFY_TOTAL = 35L
+        /** A long chain answers in four seconds; timing it out at three was a false alarm. */
+        private const val PROBE_TIMEOUT_MS = 8_000
+
         /**
          * One reading is handed out once, so two readers folding at the same moment would lose
          * one of the two numbers: the lock covers both the query and the add-up.
