@@ -24,15 +24,25 @@ class JournalClockTest {
     }
 
     @Test
-    fun `a kernel line is moved to the phone clock and keeps its millis`() {
+    fun `a kernel line is moved to the phone clock without millis`() {
         val (text, stamped) = ProxyService.State.localise(
             "2026/12/05 18:26:49.256 from tcp:1.2.3.4 accepted tcp:example.com:443",
         )
         assertTrue(stamped)
         assertEquals(
-            "${localOfUtc(18, 26, 49)}.256 from tcp:1.2.3.4 accepted tcp:example.com:443",
+            "${localOfUtc(18, 26, 49)} from tcp:1.2.3.4 accepted tcp:example.com:443",
             text,
         )
+    }
+
+    @Test
+    fun `a kernel milestone keeps the date`() {
+        val (text, stamped) = ProxyService.State.localise(
+            "2026/12/05 18:26:49.256 [Warning] core: Xray 26.11.9 started",
+        )
+        assertTrue(stamped)
+        assertTrue("ожидал дату в начале, а получил: $text", text.startsWith("05.12.2026 "))
+        assertTrue(text.endsWith(" [Warning] core: Xray 26.11.9 started"))
     }
 
     @Test

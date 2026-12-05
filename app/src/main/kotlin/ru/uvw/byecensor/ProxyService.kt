@@ -985,7 +985,8 @@ class ProxyService : Service() {
          */
         fun log(line: String) {
             val (text, alreadyStamped) = localise(line)
-            val stamped = if (alreadyStamped || STAMPED.containsMatchIn(text)) text else "${now()} $text"
+            val stamped = if (alreadyStamped || STAMPED.containsMatchIn(text)) text
+            else "${now(dated = MILESTONE.containsMatchIn(text))} $text"
             lines.add(stamped)
             while (lines.size > 500) lines.removeAt(0)
             if (!TRAFFIC.containsMatchIn(stamped)) {
@@ -1011,7 +1012,8 @@ class ProxyService : Service() {
         fun event(line: String) {
             log(line)
             val (text, alreadyStamped) = localise(line)
-            val stamped = if (alreadyStamped || STAMPED.containsMatchIn(text)) text else "${now()} $text"
+            val stamped = if (alreadyStamped || STAMPED.containsMatchIn(text)) text
+            else "${now(dated = true)} $text"
             events.add(stamped)
             while (events.size > 200) events.removeAt(0)
         }
@@ -1020,12 +1022,29 @@ class ProxyService : Service() {
 
         private val STAMPED = Regex("""^\d{4}[-/]\d{2}[-/]\d{2}""")
 
-        /** The journal's clock: the phone's own, so a person reads the time they live in. */
-        private fun now(): String =
-            java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
+        /**
+         * Lines worth remembering for longer than a day carry the date, the rest carry the time.
+         *
+         * Restarts, tunnel changes and errors are the lines somebody reads tomorrow; a connection to
+         * a Telegram address is not. A date on every line of a busy journal is noise, a missing date
+         * on "перезапуск: ..." is a question nobody can answer later.
+         */
+        private val MILESTONE = Regex("""^(перезапуск|запуск службы|ошибка|tun|сеть)[:\s]""")
+
+        private fun now(dated: Boolean = false): String {
+            val pattern = if (dated) "dd.MM.yyyy HH:mm:ss" else "HH:mm:ss"
+            return if (dated) {
+                java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern(pattern))
+            } else {
+                java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern(pattern))
+            }
+        }
 
         private val KERNEL_STAMP =
-            Regex("""^(\d{4})/(\d{2})/(\d{2}) (\d{2}):(\d{2}):(\d{2})(\.\d+)?""")
+            Regex("""^(\d{4})/(\d{2})/(\d{2}) (\d{2}):(\d{2}):(\d{2})(?:\.\d+)?""")
+
+        /** Lines of the kernel that matter later: its own start, config load, fatal errors. */
+        private val KERNEL_MILESTONE = Regex("""(core: Xray .*(started|failed)|Reading config|PANIC|FATAL)""")
 
         private val MIERU_STAMP =
             Regex("""\d{4}-\d{2}-\d{2}T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?Z""")
@@ -1049,8 +1068,14 @@ class ProxyService : Service() {
                 }.getOrNull() ?: return line to false
                 val local = utc.atZoneSameInstant(java.time.ZoneId.systemDefault())
                 val rest = line.substring(match.value.length)
-                val millis = match.groupValues[7]
-                return (java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss").format(local) + millis + rest) to true
+                // the kernel's own milestones (start, config read, fatal) keep the date: they are
+                // what one looks for a day later
+                val dated = KERNEL_MILESTONE.containsMatchIn(rest)
+                val pattern = if (dated) "dd.MM.yyyy HH:mm:ss" else "HH:mm:ss"
+                val stamp = java.time.format.DateTimeFormatter.ofPattern(pattern).format(local)
+                // no milliseconds: the journal is read by a person, and the extra three digits
+                // only make the column wider without answering a question
+                return (stamp + rest) to true
             }
             MIERU_STAMP.find(line)?.let { match ->
                 // "mieru: 2026-12-05T18:26:49Z INFO ..." → "mieru: INFO ..." plus our own stamp
