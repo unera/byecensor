@@ -955,10 +955,12 @@ class ProxyService : Service() {
     }
 
     /**
-     * What the shade should say: where the proxy is, and where the traffic goes.
+     * What the shade should say: where the traffic goes.
      *
-     * A notification that only says "running" makes a person open the app to answer the one
-     * question they had. The mode and the server name are the answer.
+     * The mode and the server name are the answer to "is it on and through what" — the local port
+     * is not: a person reads it once while setting an app up, and after that it is four numbers in
+     * the shade that nobody reads and that make the notification wider than it needs to be. The port
+     * lives in the app's own settings and in the help section.
      */
     private fun describe(): String {
         val store = Store(this)
@@ -971,7 +973,7 @@ class ProxyService : Service() {
         // the whole phone or only the apps pointed at the port: the difference is one word, and
         // it is the one thing the shade should not leave to guesswork
         val vpn = if (TunService.State.up) " · vpn" else ""
-        return "${Config.LISTEN}:${store.port} · $where$vpn"
+        return "Соединено $where$vpn"
     }
 
     private fun notification(text: String, viaServer: Boolean = Store(this).viaServer): Notification {
