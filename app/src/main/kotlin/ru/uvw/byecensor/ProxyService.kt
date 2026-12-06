@@ -223,6 +223,9 @@ class ProxyService : Service() {
     private var networkTransport = -1
     /** When the default network went away; a new one after that is a real change. */
     private var networkLostAt = 0L
+    /** Contents of the last link-properties change we reacted to. */
+    private var linkSignature = ""
+    private var linkChangedAt = 0L
 
     private fun watchNetwork() {
         if (networkCallback != null) return
@@ -283,6 +286,18 @@ class ProxyService : Service() {
                 // same kind of link, which a transport comparison alone would miss
                 val capabilities = runCatching { manager.getNetworkCapabilities(network) }.getOrNull()
                 if (capabilities?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true) return
+                // On mobile data this callback fires for every small thing — a new IPv6 prefix, a
+                // touched MTU — a hundred times an hour. Only a change of the actual addresses or
+                // resolvers is worth a probe, and even then not more than once a minute.
+                val signature = "${linkProperties.interfaceName}|${linkProperties.linkAddresses}" +
+                    "|${linkProperties.dnsServers}|${linkProperties.mtu}"
+                if (signature == linkSignature) return
+                if (System.currentTimeMillis() - linkChangedAt < 60_000) {
+                    linkSignature = signature
+                    return
+                }
+                linkSignature = signature
+                linkChangedAt = System.currentTimeMillis()
                 networkEvent("сменились свойства канала (${linkProperties.interfaceName})")
             }
         }
@@ -699,6 +714,10 @@ class ProxyService : Service() {
             }
         }
         val configFile = File(filesDir, "config.json").apply { writeText(config) }
+        // From here on the running kernel matches the stored settings, so any "the settings
+        // changed" flag is answered — including the one set while the app was not running at all.
+        // Leaving it set meant opening the screen a day later rebuilt a kernel that was fine.
+        runCatching { Store(this).configDirty = false }
         // the child's output goes to a file: a pipe would have to be handed back through JNI, and
         // a file also means the journal survives the screen that shows it
         val log = File(filesDir, "kernel.log")

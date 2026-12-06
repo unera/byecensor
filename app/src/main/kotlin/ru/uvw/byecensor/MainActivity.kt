@@ -151,9 +151,14 @@ class MainActivity : AppCompatActivity() {
         // на входе в экран — свежие цифры, а не те, что были на прошлом тике
         if (ProxyService.State.running) ProxyService.pollTraffic(this)
         if (store.configDirty) {
+            // Starting the service already builds from the stored settings, so a flag left over
+            // from an earlier session must not turn "opened the app" into "reconnected".
+            val starting = !ProxyService.State.running
             store.configDirty = false
-            runCatching { ProxyService.reload(this, "настройки изменены") }
-            pending("применяю настройки…")
+            if (!starting) {
+                runCatching { ProxyService.reload(this, "настройки изменены") }
+                pending("применяю настройки…")
+            }
         }
         refresh()
         ticker.post(object : Runnable {
