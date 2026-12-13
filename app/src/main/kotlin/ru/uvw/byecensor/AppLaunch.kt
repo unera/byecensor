@@ -28,6 +28,16 @@ object Launcher {
     fun overlaySettings(context: Context): Intent =
         Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
 
+    /**
+     * The system's own page for this app, where "allow restricted settings" lives.
+     *
+     * Android 13 refuses to grant "display over other apps" to an app that was not installed from
+     * a store, and the refusal comes as a dialog with a single "close" button — no way forward
+     * from there. The way forward is the ⋮ menu on this page, and this intent opens the page.
+     */
+    fun appSettings(context: Context): Intent =
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+
     /** Every app that can be opened from a launcher, by its own name. */
     fun installed(context: Context): List<App> {
         val manager = context.packageManager

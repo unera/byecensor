@@ -800,14 +800,18 @@ class SectionActivity : AppCompatActivity() {
         // screen says it before the list is used rather than after a launch that did nothing.
         if (!Launcher.overlayAllowed(this)) {
             val card = Ui.card(this)
-            card.addView(Ui.title(this, "Нужно разрешение «Поверх других приложений»"))
+            card.addView(Ui.title(this, "Сначала разрешите ограниченные настройки"))
             card.addView(Ui.line(this,
-                "Android не открывает чужие приложения из фона. С этим разрешением — открывает. " +
-                    "Нажмите и разрешите Bye, Censor! рисовать поверх других приложений"))
-            card.isClickable = true
-            card.setOnClickListener {
-                runCatching { startActivity(Launcher.overlaySettings(this@SectionActivity)) }
-            }
+                "Android не открывает чужие приложения из фона — открывает только с разрешением " +
+                    "«Поверх других приложений». Но приложению не из магазина система его пока " +
+                    "не даёт: на странице приложения откройте меню ⋮ справа сверху и выберите " +
+                    "«Разрешить ограниченные настройки». Потом вернитесь сюда"))
+            card.addView(Ui.button(this, "Открыть страницу приложения") {
+                runCatching { startActivity(Launcher.appSettings(this)) }
+            })
+            card.addView(Ui.button(this, "Поверх других приложений") {
+                runCatching { startActivity(Launcher.overlaySettings(this)) }
+            })
             root.addView(card)
         }
     }
