@@ -4,6 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import ru.uvw.byecensor.logic.Config
+import ru.uvw.byecensor.logic.Autostart
 import ru.uvw.byecensor.logic.Server
 import ru.uvw.byecensor.logic.ServerList
 import ru.uvw.byecensor.logic.Updater
@@ -305,6 +306,33 @@ class Store(context: Context) {
     var autostart: Boolean
         get() = prefs.getBoolean("autostart", false)
         set(value) = prefs.edit().putBoolean("autostart", value).apply()
+
+    /**
+     * The apps opened once the proxy is up, by package name, in the order they will be opened.
+     *
+     * Package names and not labels: a label is translated, renamed by its author and not unique.
+     */
+    var launchApps: List<String>
+        get() {
+            val raw = prefs.getString("launch-apps", null) ?: return emptyList()
+            val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+            return Autostart.clean((0 until array.length()).map { array.optString(it, "") })
+        }
+        set(value) {
+            val array = JSONArray()
+            for (pkg in Autostart.clean(value)) array.put(pkg)
+            prefs.edit().putString("launch-apps", array.toString()).apply()
+        }
+
+    /** How long the service waits after the proxy is ready before the first app, in seconds. */
+    var launchFirstDelay: Int
+        get() = Autostart.seconds(prefs.getInt("launch-first", Autostart.DEFAULT_FIRST))
+        set(value) = prefs.edit().putInt("launch-first", Autostart.seconds(value)).apply()
+
+    /** How long it waits between two apps, in seconds. */
+    var launchBetweenDelay: Int
+        get() = Autostart.seconds(prefs.getInt("launch-between", Autostart.DEFAULT_BETWEEN))
+        set(value) = prefs.edit().putInt("launch-between", Autostart.seconds(value)).apply()
 
     /**
      * The port the journal door listens on, or 0 when there is no door.

@@ -156,6 +156,10 @@ class ProxyService : Service() {
     }
 
     private fun startEverythingLocked(): Boolean {
+        // A cold start is the one moment the apps on the autostart list are meant to be opened:
+        // armed here and fired when the kernel answers (see AppLaunch), so that a rebuild never
+        // pulls the person out of what they are doing.
+        AppLaunch.arm(this)
         // An app that was excluded from a VPN keeps the network binding that exclusion made, and
         // that binding can outlive the interface it was made for — after which the process has a
         // network without DNS: x.uvw.ru resolves from every other app and not from this one, and a
@@ -780,6 +784,7 @@ class ProxyService : Service() {
                 if (answered) {
                     State.ready = true
                     notify(describe())
+                    AppLaunch.fireIfArmed(this)
                     return@Thread
                 }
                 Thread.sleep(200)

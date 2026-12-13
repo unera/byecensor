@@ -39,6 +39,9 @@ VPN icon those apps check for. Banks and government services will refuse to work
   can be pointed at a proxy (see Tun mode below for what that costs);
 - counts the traffic it carries: this session on the left of the button, everything since the last
   reset on the right (long tap on the right number resets it);
+- starts a list of chosen apps once the proxy is up — after a pause of your own and with a pause
+  between them, both set on the "autostart of apps" screen. A cold start only: a rebuild after a
+  settings change never pulls you out of what you are doing;
 - the proxy is up whenever the app is; the button chooses where traffic goes, not whether the
   proxy exists.
 
@@ -58,6 +61,19 @@ traffic pattern included, none of which this app models as fields.
 The kernel is started by a foreground service and reads a config generated on the fly. Readiness is
 "the port answers", not "a line appeared in the log" — with `loglevel: warning` the kernel never
 announces itself.
+
+## Autostart of apps
+
+The phone has no autostart of its own worth the name, so this app carries one: a list of packages,
+a pause after the proxy is ready, and a pause between two launches. It fires on a **cold start of
+the service** — the phone booted, the tile was tapped, the app was opened — and never on a rebuild,
+because a settings change must not throw the screen you are looking at into the background.
+
+Android since 10 refuses to bring another app's activity up from the background, and a proxy that
+starts by itself is exactly that. The one permission that makes it legal is "display over other
+apps": the screen asks for it, and a launch the system still dropped ends in one notification
+rather than in silence. Package names are stored, not labels — a label is translated and renamed by
+its author.
 
 ## VPN mode (tun)
 

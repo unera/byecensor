@@ -18,6 +18,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import ru.uvw.byecensor.logic.Config
+import ru.uvw.byecensor.logic.Autostart
 import ru.uvw.byecensor.logic.Probe
 import ru.uvw.byecensor.logic.Routing
 import ru.uvw.byecensor.logic.Server
@@ -89,6 +90,7 @@ class SectionActivity : AppCompatActivity() {
             "routing" -> routing()
             "subscription" -> subscription()
             "servers" -> servers()
+            "launch" -> launch()
             "log" -> log()
             else -> finish()
         }
@@ -100,6 +102,7 @@ class SectionActivity : AppCompatActivity() {
         "routing" -> "Маршрутизация"
         "subscription" -> "Подписка"
         "servers" -> "Серверы"
+        "launch" -> "Автозапуск приложений"
         "log" -> "Журнал ядра"
         else -> ""
     }
@@ -747,6 +750,114 @@ class SectionActivity : AppCompatActivity() {
         root.addView(Ui.line(this, "нажатие — действия, долгое — забыть").apply {
             setPadding(dp(28), dp(10), dp(28), 0)
         })
+    }
+
+    /**
+     * The apps opened once the proxy answers, and the two pauses that space them out.
+     *
+     * The list comes first: the pauses mean nothing without it, and a person who opens this screen
+     * after adding nothing sees what to press rather than two numbers to tune.
+     */
+    private fun launch() {
+        header(title(), R.drawable.ic_plus) { pickApps() }
+        val apps = store.launchApps
+        if (apps.isEmpty()) {
+            root.addView(Ui.line(this, "пусто: нажмите + и выберите приложения").apply {
+                setPadding(dp(28), dp(10), dp(28), 0)
+            })
+        } else {
+            for (pkg in apps) {
+                val name = Launcher.label(this, pkg) ?: pkg
+                val card = Ui.card(this)
+                card.addView(Ui.title(this, name))
+                card.addView(Ui.line(this, pkg))
+                card.setOnClickListener {
+                    AlertDialog.Builder(this@SectionActivity)
+                        .setTitle("Убрать из автозапуска?")
+                        .setMessage("«$name» больше не будет открываться вместе с прокси")
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton("Убрать") { _, _ ->
+                            store.launchApps = Autostart.remove(store.launchApps, pkg)
+                            render()
+                        }
+                        .show()
+                }
+                root.addView(card)
+            }
+            root.addView(Ui.line(this, "нажатие — убрать; порядок в списке — порядок запуска").apply {
+                setPadding(dp(28), dp(10), dp(28), 0)
+            })
+        }
+        root.addView(intervalRow("Пауза после запуска прокси, с", store.launchFirstDelay) { value ->
+            store.launchFirstDelay = value
+            saved()
+        })
+        root.addView(intervalRow("Пауза между приложениями, с", store.launchBetweenDelay) { value ->
+            store.launchBetweenDelay = value
+            saved()
+        })
+        // Without this permission Android drops a background startActivity without a word, so the
+        // screen says it before the list is used rather than after a launch that did nothing.
+        if (!Launcher.overlayAllowed(this)) {
+            val card = Ui.card(this)
+            card.addView(Ui.title(this, "Нужно разрешение «Поверх других приложений»"))
+            card.addView(Ui.line(this,
+                "Android не открывает чужие приложения из фона. С этим разрешением — открывает. " +
+                    "Нажмите и разрешите Bye, Censor! рисовать поверх других приложений"))
+            card.isClickable = true
+            card.setOnClickListener {
+                runCatching { startActivity(Launcher.overlaySettings(this@SectionActivity)) }
+            }
+            root.addView(card)
+        }
+    }
+
+    /**
+     * Choose from the apps this phone can open — several at once.
+     *
+     * A single-choice dialog meant adding five apps took five trips through the same list, and the
+     * order of the result was the order of those trips, not the order of the list.
+     */
+    private fun pickApps() {
+        val known = store.launchApps
+        val available = Launcher.installed(this).filter { it.pkg !in known }
+        if (available.isEmpty()) {
+            toast("все приложения уже в списке")
+            return
+        }
+        val picked = BooleanArray(available.size)
+        AlertDialog.Builder(this)
+            .setTitle("Приложения")
+            .setMultiChoiceItems(available.map { it.label }.toTypedArray(), picked) { _, index, value ->
+                picked[index] = value
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton("Добавить") { _, _ ->
+                val add = available.filterIndexed { index, _ -> picked[index] }.map { it.pkg }
+                if (add.isNotEmpty()) {
+                    store.launchApps = Autostart.add(known, add)
+                    render()
+                }
+            }
+            .show()
+    }
+
+    /** One pause, edited as a number of seconds: a typo must not quietly become an instant start. */
+    private fun intervalRow(name: String, current: Int, save: (Int) -> Unit): View {
+        val card = Ui.card(this)
+        card.addView(Ui.title(this, name))
+        card.addView(Ui.line(this, Autostart.label(current)))
+        card.setOnClickListener {
+            edit(name, current.toString()) { raw ->
+                val value = Autostart.parse(raw)
+                if (value == null) {
+                    toast("нужно число секунд, например 2")
+                } else {
+                    save(value)
+                }
+            }
+        }
+        return card
     }
 
     /**

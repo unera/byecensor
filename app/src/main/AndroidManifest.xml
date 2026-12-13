@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- сеть нужна и для прокси, и для подписок -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -15,6 +16,13 @@
     <!-- обновление: скачанный APK отдаётся системному установщику, и без этого разрешения он
          отказывается его открывать. Само разрешение человек выдаёт в настройках Android -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- автозапуск приложений: список установленных на телефоне иначе не виден (Android 11+) -->
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+    <!-- «Поверх других приложений» — единственное разрешение, с которым Android разрешает
+         открыть чужое приложение из фона. Выдаёт его человек, см. Launcher и экран автозапуска -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:name=".ByecensorApp"

@@ -12,7 +12,7 @@ import ru.uvw.byecensor.logic.Updater
 import ru.uvw.byecensor.store.Store
 
 /**
- * The menu: five rows, each a screen of its own.
+ * The menu: one row per screen, and the switch that is looked at most often stays here.
  *
  * Split rather than piled into one list: the port and the password are looked at once a year,
  * the log is looked at when something is broken, and mixing them makes both harder to find.
@@ -83,6 +83,7 @@ class SettingsActivity : AppCompatActivity() {
             "routing",
         ))
         root.addView(section("Подписка", store.subscription.ifBlank { "не задана" }, "subscription"))
+        root.addView(section("Автозапуск приложений", launchSummary(), "launch"))
         shownServers = store.servers.size
         root.addView(section("Серверы", if (shownServers == 0) "пусто" else "$shownServers шт.", "servers"))
         root.addView(section("Журнал ядра", "строки, которые сказал ядро", "log"))
@@ -110,6 +111,13 @@ class SettingsActivity : AppCompatActivity() {
             interval == Updater.Interval.NEVER -> "проверка выключена"
             else -> "проверять ${interval.label}"
         }
+    }
+
+    /** Что показать в меню про автозапуск приложений: сколько их и с какими паузами. */
+    private fun launchSummary(): String {
+        val apps = store.launchApps.size
+        if (apps == 0) return "выключен"
+        return "$apps шт. · ${store.launchFirstDelay} с, затем ${store.launchBetweenDelay} с"
     }
 
     private fun section(title: String, value: String, key: String) =
