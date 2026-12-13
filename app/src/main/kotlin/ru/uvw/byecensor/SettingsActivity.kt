@@ -87,6 +87,35 @@ class SettingsActivity : AppCompatActivity() {
         shownServers = store.servers.size
         root.addView(section("Серверы", if (shownServers == 0) "пусто" else "$shownServers шт.", "servers"))
         root.addView(section("Журнал ядра", "строки, которые сказал ядро", "log"))
+
+        // The last row is the way out. The service is a thing that keeps running with no window in
+        // front of it, and until now the only doors out were the tile and the system's own app
+        // screen — which is where people went looking for "stop" and found "force stop" instead.
+        val exit = Ui.card(this)
+        exit.addView(TextView(this).apply {
+            text = "Остановить и выйти"
+            textSize = 18f
+            setTextColor(Color.parseColor("#e0574f"))
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
+        exit.addView(Ui.line(this, "служба остановится, прокси выключится, приложение закроется"))
+        exit.isClickable = true
+        exit.setOnClickListener { stopAndExit() }
+        root.addView(exit)
+    }
+
+    /**
+     * Stop the proxy and close every screen of this app.
+     *
+     * The tunnel goes first: an interface whose kernel has stopped is a black hole — it keeps the
+     * phone's traffic with nothing reading it, and every app reports "no network" with nothing on
+     * the screen to explain why. Then the service, then the screens: leaving them alive over a
+     * stopped proxy shows a state that no longer exists.
+     */
+    private fun stopAndExit() {
+        if (TunService.isUp()) runCatching { TunService.stop(this) }
+        runCatching { ProxyService.stop(this) }
+        finishAffinity()
     }
 
     /**
