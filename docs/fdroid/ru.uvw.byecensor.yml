@@ -26,9 +26,23 @@ Builds:
       - apt-get install -y ninja-build pkg-config ccache python3
     gradle:
       - yes
+    scandelete:
+      - third_party/naiveproxy/src/base/test/data/file_util
+      - third_party/naiveproxy/src/base/test/data/pe_image_reader
+      - third_party/naiveproxy/src/base/test/data/pma_corpus
+      - third_party/naiveproxy/src/components/cbor/reader_fuzzer_corpus
+      - third_party/naiveproxy/src/third_party/abseil-cpp/absl/time/internal/cctz/testdata/zoneinfo
+      - third_party/naiveproxy/src/third_party/perfetto/src/ipc/buffered_frame_deserializer_fuzzer_corpus
+      - third_party/naiveproxy/src/third_party/perfetto/src/profiling/memory/shared_ring_buffer_fuzzer_corpus
+      - third_party/naiveproxy/src/third_party/perfetto/src/traced/probes/ftrace/cpu_reader_fuzzer_corpus
+      - third_party/naiveproxy/src/third_party/protobuf/src/google/protobuf/testdata
+      - third_party/naiveproxy/src/third_party/zstd/src/tests/dict-files
+      - third_party/naiveproxy/src/third_party/zstd/src/tests/golden-compression
+      - third_party/naiveproxy/src/third_party/zstd/src/tests/golden-dictionaries
     build:
       - sdkmanager "ndk;29.0.14206865"
-      - ANDROID_HOME=$$SDK$$ ANDROID_NDK_HOME=$$SDK$$/ndk/29.0.14206865 make libs
+      - ANDROID_HOME=$$SDK$$ ANDROID_NDK_HOME=$$SDK$$/ndk/29.0.14206865 make 
+        libs
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9.]+$
