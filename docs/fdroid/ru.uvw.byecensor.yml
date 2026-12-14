@@ -1,5 +1,5 @@
-# Draft metadata for https://gitlab.com/fdroid/fdroiddata (MR entry for the main repository).
-# Copy to metadata/ru.uvw.byecensor.yml there and bump commit / version for every release.
+# Draft metadata for https://gitlab.com/fdroid/fdroiddata — the same file lives in metadata/ru.uvw.byecensor.yml of the MR.
+# Keep it in `fdroid rewritemeta` form.
 
 Categories:
   - Internet
@@ -20,24 +20,15 @@ Builds:
     versionCode: 172
     commit: 714eb772b958ef918c15101a5ea0709fb1bc56a6
     submodules: true
-    subdir: .
     sudo:
       - apt-get update
-      - apt-get install -t bookworm-backports -y golang-go
+      - apt-get install -t trixie-backports -y golang-go
       - apt-get install -y ninja-build pkg-config ccache python3
-    srclibs:
-      - go@go1.27.0
-    prebuild:
-      # Go from Debian is too old for xray's go.mod (needs 1.27) — build the toolchain from source
-      - pushd $$go$$/src && ./make.bash && popd
-    build:
-      - export PATH="$$go$$/bin:$$PATH"
-      # make builds libxray.so, libmieru.so, libnaive.so, libfdpass.so into jniLibs;
-      # naive's own build.sh fetches Chromium clang / sysroot / NDK r24 (about 20 minutes)
-      - sdkmanager "ndk;29.0.14206865"
-      - ANDROID_HOME=$$SDK$$ ANDROID_NDK_HOME=$$SDK$$/ndk/29.0.14206865 make libs
     gradle:
       - yes
+    build:
+      - sdkmanager "ndk;29.0.14206865"
+      - ANDROID_HOME=$$SDK$$ ANDROID_NDK_HOME=$$SDK$$/ndk/29.0.14206865 make libs
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9.]+$
