@@ -87,6 +87,7 @@ class GeoTest {
             setOf("CN"),
         )
         assertEquals(setOf("geosite:ru", "999.1.1.1"), invalid)
+        assertEquals(setOf(".ru"), Routing.invalid(listOf(".ru", "ru", "habr.com"), emptySet(), emptySet()))
     }
 
     @Test
