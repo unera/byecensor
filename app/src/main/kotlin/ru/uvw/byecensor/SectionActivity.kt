@@ -878,6 +878,7 @@ class SectionActivity : AppCompatActivity() {
             add("Переименовать")
             add("Изменить ссылку")
             if (server.protocol == Server.MIERU) add("Скопировать ссылку mieru")
+            if (server.protocol == Server.NAIVE) add("Скопировать ссылку naive")
             add("Забыть")
         }
         AlertDialog.Builder(this)
@@ -900,6 +901,11 @@ class SectionActivity : AppCompatActivity() {
                     "Скопировать ссылку mieru" -> {
                         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("mieru", server.mierusLink()))
+                        toast("ссылка скопирована")
+                    }
+                    "Скопировать ссылку naive" -> {
+                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("naive", server.naiveLink()))
                         toast("ссылка скопирована")
                     }
                     else -> forget(server)
@@ -1029,7 +1035,7 @@ class SectionActivity : AppCompatActivity() {
             }.apply { isDaemon = true }.start()
             return
         }
-        toast("в буфере не ссылка и не профиль: нужна vless://…, JSON mieru или адрес подписки")
+        toast("в буфере не ссылка и не профиль: нужна vless://…, naive+https://…, JSON mieru или адрес подписки")
     }
 
     /** A setting that is also a thing to copy: the row edits it, the square beside it copies. */

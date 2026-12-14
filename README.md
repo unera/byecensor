@@ -31,6 +31,9 @@ VPN icon those apps check for. Banks and government services will refuse to work
 - imports a **mieru** profile as JSON — the form `mieru export config` writes — and runs the mieru
   client as a second process, with xray pointed at its local SOCKS door: the routing, the domain
   lists and the counters stay exactly where they were;
+- imports a **naive** link — `naive+https://user:pass@host:port#name`, as the clients that embed
+  NaiveProxy write it — and runs the naive client the same way mieru runs: beside the kernel, on a
+  loopback SOCKS door, with the routing untouched;
 - two domain lists decide the route: "direct" (always bypass the server) and "always through the
   server" (wins over the first one, so `ru` direct plus `2ip.ru` proxied works as written);
 - a quick settings tile switches between "through the server" and "direct";

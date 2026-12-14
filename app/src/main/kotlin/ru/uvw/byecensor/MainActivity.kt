@@ -807,6 +807,15 @@ class MainActivity : AppCompatActivity() {
                 ).show()
             }
         }
+        if (server.protocol == Server.NAIVE) {
+            action("Скопировать ссылку naive") {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("naive", server.naiveLink()))
+                android.widget.Toast.makeText(
+                    this, "ссылка скопирована", android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
         action("Проверить сервер") {
             pending("проверяю uplink…")
             setProbesBusy(true)
@@ -1392,7 +1401,7 @@ class MainActivity : AppCompatActivity() {
             }.apply { isDaemon = true }.start()
             return
         }
-        result.text = "в буфере не ссылка и не профиль: нужна vless://…, JSON mieru или адрес подписки"
+        result.text = "в буфере не ссылка и не профиль: нужна vless://…, naive+https://…, JSON mieru или адрес подписки"
     }
 
     /** The version the system knows: BuildConfig would need a build feature this app does not use. */

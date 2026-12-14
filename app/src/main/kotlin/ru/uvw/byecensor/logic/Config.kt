@@ -16,9 +16,10 @@ import org.json.JSONObject
  *    direct" and "direct by default" cover what people actually do. Anything more is a
  *    config editor, and this app is not one.
  *
- * A mieru profile is the exception that proves the rule above: xray still owns the routing, but
- * its uplink is a SOCKS door on loopback that the mieru client serves. The rules, the domain lists
- * and the counters therefore work unchanged, and mieru is one more way out of the phone.
+ * A mieru profile and a naive server are the exception that proves the rule above: xray still
+ * owns the routing, but its uplink is a SOCKS door on loopback that the local client (mieru or
+ * naive) serves. The rules, the domain lists and the counters therefore work unchanged, and the
+ * two engines are one more way out of the phone.
  */
 object Config {
     /** Where the app listens: loopback only, because nobody else should reach it. */
@@ -39,8 +40,8 @@ object Config {
      * @param directDomains - domains that must not go through the server (`ru` covers a country).
      * @param viaServer - false means everything goes direct, which is a proxy that is up and unused.
      * @param apiPort - where the stats API listens on loopback; 0 turns the counters off.
-     * @param mieruPort - the loopback SOCKS door of the mieru client; required with a mieru
-     *   profile, ignored otherwise.
+     * @param uplinkPort - the loopback SOCKS door of the local client (mieru or naive); required
+     *   with a mieru/naive server, ignored otherwise.
      * @param directDomains2 - names of the servers this app talks to itself (the mieru client's
      *   server). They are routed direct and before every other rule: sending them through the
      *   proxy would send the connection to the uplink back into the uplink.
@@ -65,7 +66,7 @@ object Config {
         waKeyFile: String? = null,
         mux: Boolean = true,
         apiPort: Int = 0,
-        mieruPort: Int = 0,
+        uplinkPort: Int = 0,
         tun: Boolean = false,
         directDomains2: List<String> = emptyList(),
         directIps: List<String> = emptyList(),
@@ -167,7 +168,7 @@ object Config {
 
         val outbounds = JSONArray()
         if (server != null && viaServer) {
-            outbounds.put(uplink(server, mux, mieruPort))
+            outbounds.put(uplink(server, mux, uplinkPort))
         }
         outbounds.put(JSONObject().put("tag", "direct").put("protocol", "freedom"))
         outbounds.put(JSONObject().put("tag", "block").put("protocol", "blackhole"))
@@ -290,21 +291,24 @@ object Config {
     }
 
     /**
-     * The outbound the rules call "proxy": the server itself, or the door the mieru client opens.
+     * The outbound the rules call "proxy": the server itself, or the door the local client
+     * (mieru or naive) opens on loopback.
      *
      * Same tag either way, because for everything above it — the routing rules, the domain lists,
      * the WhatsApp doors — it is the same thing: where traffic goes when it is not direct.
      */
-    private fun uplink(server: Server, mux: Boolean, mieruPort: Int): JSONObject {
-        if (server.protocol != Server.MIERU) return server.outbound(mux)
-        require(mieruPort in 1024..65535) {
-            "нужен локальный порт mieru: без клиента трафику некуда идти"
+    private fun uplink(server: Server, mux: Boolean, uplinkPort: Int): JSONObject {
+        if (server.protocol != Server.MIERU && server.protocol != Server.NAIVE) {
+            return server.outbound(mux)
+        }
+        require(uplinkPort in 1024..65535) {
+            "нужен локальный порт клиента (mieru/naive): без него трафику некуда идти"
         }
         return JSONObject()
             .put("tag", "proxy")
             .put("protocol", "socks")
             .put("settings", JSONObject().put("servers", JSONArray().put(
-                JSONObject().put("address", LISTEN).put("port", mieruPort),
+                JSONObject().put("address", LISTEN).put("port", uplinkPort),
             )))
             // the client is a process on this phone: nothing to negotiate, no TLS to hide behind
             .put("streamSettings", JSONObject().put("network", "tcp").put("security", "none"))

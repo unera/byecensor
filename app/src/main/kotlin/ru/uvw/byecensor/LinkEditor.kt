@@ -41,7 +41,7 @@ object LinkEditor {
             setText(server.link())
             setTextColor(Color.parseColor("#dce6ff"))
             setHintTextColor(Color.parseColor("#6b7280"))
-            setHint("vless://…, mierus://, mieru:// или JSON mieru")
+            setHint("vless://…, mierus://, naive+https://… или JSON mieru")
             // 13 × 1.3: ссылку правят глазами и на ходу, а не в лупу
             textSize = 17f
             setTypeface(Typeface.MONOSPACE)
@@ -81,7 +81,7 @@ object LinkEditor {
                     raw.isBlank() -> input.error = "ссылка пустая"
                     parsed == null ->
                         input.error =
-                            "не ссылка: нужна vless://, vmess://, trojan://, ss://, mierus://, mieru:// или JSON mieru"
+                            "не ссылка: нужна vless://, vmess://, trojan://, ss://, mierus://, naive+https:// или JSON mieru"
                     else -> {
                         store.replace(server, parsed)
                         dialog.dismiss()

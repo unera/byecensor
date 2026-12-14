@@ -43,6 +43,8 @@ class ProxyService : Service() {
     @Volatile private var kernel: FdClear.Spawned? = null
     /** The mieru client, while a mieru profile is the chosen uplink. */
     private var mieru: Process? = null
+    /** The naive client, while a naive server is the chosen uplink. */
+    private var naive: Process? = null
     /**
      * Kept while the kernel runs.
      *
@@ -511,17 +513,19 @@ class ProxyService : Service() {
                 State.log("mieru: профиль готов, домены=$domains адреса=$literals")
             }
         }
-        // the mieru client comes up first: the kernel's outbound is pointed at the door it opens
-        var mieruPort = if (preparedMieru != null) {
-            startMieru(server!!, preparedMieru)
-        } else 0
+        // the local client comes up first: the kernel's outbound is pointed at the door it opens
+        var uplinkPort = when {
+            preparedMieru != null -> startMieru(server!!, preparedMieru)
+            viaServer && server != null && server.protocol == Server.NAIVE -> startNaive(server)
+            else -> 0
+        }
         // A client that did not open its door (usually because the name did not resolve in the
         // second the network was being rebuilt) leaves the kernel with a dead uplink and the person
         // with "connection closed". One automatic rebuild a moment later turns that into a working
         // tunnel instead of a manual toggle.
-        if (mieruPort < 0) {
-            mieruPort = -mieruPort
-            State.log("mieru: аплинк не поднялся — пересоберу ядро через 3 секунды")
+        if (uplinkPort < 0) {
+            uplinkPort = -uplinkPort
+            State.log("аплинк не поднялся — пересоберу ядро через 3 секунды")
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                 runCatching { rebuilds.execute { replaceKernel() } }
             }, 3_000)
@@ -534,15 +538,17 @@ class ProxyService : Service() {
         // The mieru server must never travel through the tunnel that leads to it. Two sources on
         // purpose: the name comes from the profile as it was written (the prepared copy has it
         // replaced by the address), the address from the prepared copy — that is what gets dialled.
-        val ownDomains = mieruProfile?.let { Mieru.addresses(it).first } ?: emptyList()
-        val ownIps = preparedMieru?.let { Mieru.addresses(it).second } ?: emptyList()
+        val ownDomains = (mieruProfile?.let { Mieru.addresses(it).first } ?: emptyList()) +
+            naiveOwnAddress(server, viaServer).first
+        val ownIps = (preparedMieru?.let { Mieru.addresses(it).second } ?: emptyList()) +
+            naiveOwnAddress(server, viaServer).second
         val (certFile, keyFile) = waCertificate()
         val config = Config.build(
             server, FrontPort.kernelPort(store.port), store.user, store.password,
             store.directDomains, store.proxyDomains, viaServer,
             if (store.httpPort > 0) FrontPort.kernelPort(store.httpPort) else 0,
             store.waChatPort, store.waMediaPort, certFile, keyFile, store.muxEnabled,
-            Traffic.API_PORT, mieruPort, tunFd >= 0, ownDomains, ownIps,
+            Traffic.API_PORT, uplinkPort, tunFd >= 0, ownDomains, ownIps,
         )
         State.totalUp = store.trafficUp
         State.totalDown = store.trafficDown
@@ -629,6 +635,107 @@ class ProxyService : Service() {
             runCatching { proc.waitFor() }
         }
         mieru = null
+    }
+
+    /**
+     * The addresses a naive server is reached by: the name from the link, or a literal when the
+     * link carries one. Same purpose as Mieru.addresses: in tun mode the connection to the naive
+     * server must not travel through the tunnel that leads to it — that is a loop.
+     */
+    private fun naiveOwnAddress(server: Server?, viaServer: Boolean): Pair<List<String>, List<String>> {
+        if (!viaServer || server == null || server.protocol != Server.NAIVE) {
+            return emptyList<String>() to emptyList()
+        }
+        val host = server.host.trim()
+        if (host.isBlank()) return emptyList<String>() to emptyList()
+        return if (Mieru.isIpLiteral(host)) {
+            emptyList<String>() to listOf(host)
+        } else {
+            listOf(host) to emptyList()
+        }
+    }
+
+    /**
+     * Start the naive client and return the SOCKS port it serves on loopback.
+     *
+     * Same shape as mieru: the client is a process (libnaive.so, started from the native library
+     * directory because Android 10+ refuses executables in the data directory), xray's uplink
+     * points at the loopback door it opens, and the routing works unchanged.
+     */
+    private fun startNaive(server: Server): Int {
+        val binary = File(applicationInfo.nativeLibraryDir, "libnaive.so")
+        require(binary.exists()) { "в приложении нет клиента naive (libnaive.so)" }
+        stopNaive()
+        val socksPort = naiveSocksPort(Store(this).port)
+        val configFile = File(filesDir, "naive.json")
+            .apply { writeText(naiveConfig(server, socksPort).toString()) }
+        val builder = ProcessBuilder(binary.absolutePath, configFile.absolutePath)
+        // naive reads its config from the file named on the command line; HOME and TZ for the same
+        // reasons as mieru: without a profile directory it cannot start, and its log would be UTC
+        builder.environment()["HOME"] = filesDir.absolutePath
+        builder.environment()["TZ"] = java.util.TimeZone.getDefault().id
+        builder.redirectErrorStream(true)
+        val proc = builder.start()
+        naive = proc
+        State.log("naive: старт, socks=$socksPort ${server.transport}://${server.host}:${server.port}")
+        Thread {
+            runCatching {
+                proc.inputStream.bufferedReader().forEachLine { line ->
+                    State.log("naive: $line")
+                    if (line.contains("FATAL", ignoreCase = true) ||
+                        line.contains("ERROR", ignoreCase = true)
+                    ) {
+                        State.error = line.trim()
+                    }
+                }
+            }
+            if (naive === proc) naive = null
+            State.log(
+                "naive: клиент остановился (код ${runCatching { proc.waitFor() }.getOrDefault(-999)})",
+            )
+        }.apply { isDaemon = true; start() }
+
+        val deadline = System.currentTimeMillis() + 5_000
+        var open = false
+        while (!open && System.currentTimeMillis() < deadline) {
+            open = runCatching {
+                java.net.Socket().use {
+                    it.connect(java.net.InetSocketAddress(Config.LISTEN, socksPort), 300)
+                }
+                true
+            }.getOrDefault(false)
+            if (!open) Thread.sleep(100)
+        }
+        if (!open) {
+            State.log(
+                "naive: клиент не открыл порт $socksPort за 5 секунд " +
+                    "(процесс ${if (proc.isAlive) "жив" else "умер"})",
+            )
+        }
+        return if (open) socksPort else -socksPort
+    }
+
+    /** The JSON the naive client reads: its SOCKS door on loopback and the URL of the server. */
+    private fun naiveConfig(server: Server, socksPort: Int): JSONObject {
+        val scheme = if (server.transport == "quic") "quic" else "https"
+        val auth = encodeUserInfo(server.user) + ":" + encodeUserInfo(server.secret)
+        val host = if (server.host.contains(':')) "[${server.host}]" else server.host
+        return JSONObject()
+            .put("listen", "socks://${Config.LISTEN}:$socksPort")
+            .put("proxy", "$scheme://$auth@$host:${server.port}")
+            .put("log", "")
+    }
+
+    /** Percent-encode a user or password for the URL naive parses. */
+    private fun encodeUserInfo(value: String): String =
+        java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+
+    private fun stopNaive() {
+        naive?.let { proc ->
+            runCatching { proc.destroy() }
+            runCatching { proc.waitFor() }
+        }
+        naive = null
     }
 
     /**
@@ -937,6 +1044,7 @@ class ProxyService : Service() {
         }
         kernel = null
         stopMieru()
+        stopNaive()
         reader = null
         State.running = false
         State.ready = false
@@ -1211,6 +1319,14 @@ class ProxyService : Service() {
             val socks = shiftPort(userPort, 200)
             return socks to shiftPort(socks, 1)
         }
+
+        /**
+         * The loopback SOCKS door of the naive client.
+         *
+         * Its own shift, not the mieru one: the two clients never run together, but a port that
+         * means two different things is a bug waiting for the day they do.
+         */
+        fun naiveSocksPort(userPort: Int): Int = shiftPort(userPort, 300)
 
         private fun shiftPort(base: Int, shift: Int): Int {
             val value = base + shift

@@ -222,6 +222,28 @@ class HelpActivity : AppCompatActivity() {
             })
         })
 
+        section(root, "NaiveProxy", "Третий движок, тоже локальным клиентом")
+        root.addView(Ui.card(this).apply {
+            addView(TextView(this@HelpActivity).apply {
+                text = """
+                Ссылка для naive — без своего формата у него нет: клиенты договорились писать
+                naive+https://логин:пароль@сервер:порт#имя (naive+quic:// для QUIC; голый
+                naive:// тоже принимается и значит https).
+
+                Внутри то же устройство, что у mieru: приложение поднимает клиента на телефоне,
+                а ядро несёт трафик в его локальный SOCKS. Списки доменов, «напрямую», двери
+                WhatsApp и счётчик трафика работают как обычно.
+
+                Параметры sni, cert и extra-headers из ссылок NekoBox на этом экране не
+                поддерживаются: имя из адреса и есть SNI.
+                """.trimIndent()
+                textSize = 14f
+                setTextColor(Color.parseColor("#c9c9c9"))
+                setPadding(0, dp(6), 0, 0)
+                setLineSpacing(dp(4).toFloat(), 1f)
+            })
+        })
+
         section(root, "Журнал", "Что смотреть, когда «не работает»")
         root.addView(Ui.card(this).apply {
             addView(TextView(this@HelpActivity).apply {

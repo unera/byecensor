@@ -11,9 +11,12 @@ import java.util.Base64
  *
  * The links people paste come from subscription panels: `vless://`, `vmess://` (base64 JSON),
  * `trojan://`, `ss://`, and mieru's own two — `mierus://` (a plain URL) and `mieru://` (a base64
- * protobuf client config). A mieru profile also still arrives as the JSON the mieru client reads,
- * so the same parser takes that too; [MIERU] marks what came out of any of the three: the mieru
- * kernel is a local process this app starts itself, not a server xray dials.
+ * protobuf client config), and NaiveProxy's `naive+https://` (there is no official scheme: the
+ * issue is still open, and `naive+https://user:pass@host:port#name` is what the clients that do
+ * understand naive agree on — a bare `naive://` means the same and is taken too). A mieru profile
+ * also still arrives as the JSON the mieru client reads, so the same parser takes that too;
+ * [MIERU] and [NAIVE] mark the protocols whose kernel is a local process this app starts itself,
+ * not a server xray dials.
  *
  * Parsing lives here, pure, so the rules are testable without a phone: what counts as a valid
  * link, what the remark is, which fields each protocol needs.
@@ -58,6 +61,9 @@ data class Server(
     fun outbound(mux: Boolean = true): JSONObject {
         require(protocol != MIERU) {
             "у mieru нет аутбаунда xray: трафик в него несёт локальный клиент"
+        }
+        require(protocol != NAIVE) {
+            "у naive нет аутбаунда xray: трафик в него несёт локальный клиент"
         }
         val outbound = JSONObject().put("tag", "proxy").put("protocol", protocol)
         // Mux keeps one connection for every stream instead of opening a new one per request:
@@ -179,6 +185,7 @@ data class Server(
             // the editor still shows the profile JSON: it is the one form every mieru field is
             // visible in, while [mierusLink] is the short share link for handing to another client
             MIERU -> mieruProfile()
+            NAIVE -> naiveLink()
             else -> ""
         }
     }
@@ -297,9 +304,30 @@ data class Server(
         return "mierus://$name:$password@$host?$query"
     }
 
+    /**
+     * The server as a NaiveProxy share link: `naive+https://user:pass@host:port#name`.
+     *
+     * NaiveProxy has no share-link format of its own — the issue asking for one has been open for
+     * years — and this is the shape the clients that do understand naive (NekoBox and the forks
+     * of it) write and read back. `https` and `quic` are the two transports the client speaks.
+     */
+    fun naiveLink(): String {
+        val scheme = if (transport == "quic") "naive+quic" else "naive+https"
+        val auth = "${encodedUser(user)}:${encodedUser(secret)}"
+        val remark = if (name.isBlank()) "" else "#" + encodedUser(name)
+        return "$scheme://$auth@${address()}$remark"
+    }
+
+    /** Percent-encode a user, password or remark for the userinfo part of a URL. */
+    private fun encodedUser(value: String): String =
+        URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+
     companion object {
         /** The protocol name of a mieru profile: a local client process, not a wire protocol. */
         const val MIERU = "mieru"
+
+        /** The protocol name of a naive server: also a local client process, like mieru. */
+        const val NAIVE = "naive"
 
         /** A dotted quad. Anything else in `ipAddress` is treated as a name — see [mieruServerAddresses]. */
         private val IP_LITERAL = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
@@ -315,6 +343,8 @@ data class Server(
             return when {
                 link.startsWith("mierus://", true) -> listOfNotNull(parseMierus(link))
                 link.startsWith("mieru://", true) -> parseMieru(link)
+                link.startsWith("naive+", true) || link.startsWith("naive://", true) ->
+                    listOfNotNull(parseNaive(link))
                 link.startsWith("vless://", true) -> listOfNotNull(parseVless(link))
                 link.startsWith("vmess://", true) -> listOfNotNull(parseVmess(link))
                 link.startsWith("trojan://", true) -> listOfNotNull(parseTrojan(link))
@@ -517,6 +547,44 @@ data class Server(
                 profile.put("multiplexing", JSONObject().put("level", multiplexing))
             }
             return mieruOf(profile)
+        }
+
+        /**
+         * A NaiveProxy link: `naive+https://user:pass@host:port#name` (also `naive+quic://`, and
+         * a bare `naive://`, which means https).
+         *
+         * The query NekoBox allows (`sni`, `cert`, `extra-headers`) has no screen here and is left
+         * out: the name in the address is the SNI the client presents, and with the domain in the
+         * address that is what the server certificate is issued for.
+         */
+        private fun parseNaive(link: String): Server? {
+            val scheme = link.substringBefore("://").lowercase()
+            val proto = if (scheme == "naive") "https" else scheme.substringAfter("+", "")
+            if (proto != "https" && proto != "quic") return null
+            val body = link.substringAfter("://")
+            val fragment = body.substringAfter('#', "")
+            val rest = body.substringBefore('?').substringBefore('#')
+            val (auth, hostPort) = splitOnce(rest, '@') ?: return null
+            val (rawUser, rawPass) = splitOnce(auth, ':') ?: return null
+            val user = runCatching { URLDecoder.decode(rawUser, "UTF-8") }.getOrDefault(rawUser)
+            val password = runCatching { URLDecoder.decode(rawPass, "UTF-8") }.getOrDefault(rawPass)
+            if (user.isBlank() || password.isBlank()) return null
+            val uri = runCatching { java.net.URI("https://$hostPort") }.getOrNull() ?: return null
+            val host = uri.host?.trim()?.removeSurrounding("[", "]") ?: return null
+            if (host.isBlank()) return null
+            val port = if (uri.port > 0) uri.port else 443
+            val decoded = runCatching { URLDecoder.decode(fragment, "UTF-8") }.getOrDefault(fragment)
+            val title = decoded.ifBlank { "$host:$port" }
+            return Server(
+                id = "$NAIVE:$title:${(user + password).hashCode()}:$host:$port",
+                name = title,
+                protocol = NAIVE,
+                host = host,
+                port = port,
+                secret = password,
+                user = user,
+                transport = proto,
+            )
         }
 
         /**

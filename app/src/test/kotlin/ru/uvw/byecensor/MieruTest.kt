@@ -93,7 +93,7 @@ class MieruTest {
     fun `the kernel is pointed at the client instead of at a server`() {
         val mieru = Server.parseJson(profile).single()
         val config = Config.build(
-            mieru, 1099, "u", "p", viaServer = true, mieruPort = 1299,
+            mieru, 1099, "u", "p", viaServer = true, uplinkPort = 1299,
         )
         val outbound = config.getJSONArray("outbounds").getJSONObject(0)
         assertEquals("proxy", outbound.getString("tag"))
@@ -105,7 +105,7 @@ class MieruTest {
         // doors and the counters keep working without knowing that the uplink changed
         val listed = Config.build(
             mieru, 1099, "u", "p",
-            directDomains = listOf("ru"), viaServer = true, mieruPort = 1299,
+            directDomains = listOf("ru"), viaServer = true, uplinkPort = 1299,
         ).getJSONObject("routing").getJSONArray("rules").getJSONObject(0)
         assertEquals("direct", listed.getString("outboundTag"))
     }
@@ -114,7 +114,7 @@ class MieruTest {
     fun `a mieru uplink without a local door is refused`() {
         val mieru = Server.parseJson(profile).single()
         val error = runCatching {
-            Config.build(mieru, 1099, "u", "p", viaServer = true, mieruPort = 0)
+            Config.build(mieru, 1099, "u", "p", viaServer = true, uplinkPort = 0)
         }.exceptionOrNull()
         assertTrue(error is IllegalArgumentException)
     }
