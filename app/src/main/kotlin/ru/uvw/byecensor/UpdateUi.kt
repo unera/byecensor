@@ -60,7 +60,7 @@ object UpdateUi {
                             toast(activity, tr("системный экран не открылся: {}", it.message))
                         }
                 }
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(tr("Отмена"), null)
                 .show()
             return
         }

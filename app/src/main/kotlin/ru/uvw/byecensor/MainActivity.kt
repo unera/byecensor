@@ -879,7 +879,7 @@ class MainActivity : AppCompatActivity() {
                     refresh()
                 }
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(tr("Отмена"), null)
             .show()
     }
 
@@ -933,7 +933,7 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle(tr("Удалить конфигурацию?"))
             .setMessage(tr("Вы уверены, что хотите удалить «{}»?", server.title()))
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(tr("Отмена"), null)
             .setPositiveButton(tr("Удалить")) { _, _ ->
                 store.forget(server)
                 refresh()

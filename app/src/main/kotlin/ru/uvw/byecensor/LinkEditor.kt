@@ -71,7 +71,7 @@ object LinkEditor {
         val dialog = AlertDialog.Builder(context)
             .setTitle(tr("ссылка конфигурации"))
             .setView(holder)
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(tr("Отмена"), null)
             .setPositiveButton(tr("Сохранить"), null)
             .create()
         // the positive button is overridden: a bad link keeps the dialog open with the text in it

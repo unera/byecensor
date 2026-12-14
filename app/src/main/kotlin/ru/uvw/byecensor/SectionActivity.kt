@@ -182,7 +182,7 @@ class SectionActivity : AppCompatActivity() {
                     dialog.dismiss()
                     render()
                 }
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(tr("Отмена"), null)
                 .show()
         }
         root.addView(intervalCard)
@@ -846,7 +846,7 @@ class SectionActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle(tr("Импортировать маршруты?"))
             .setMessage(message)
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(tr("Отмена"), null)
             .setPositiveButton(tr("Импортировать")) { _, _ ->
                 store.directDomains = lists.direct
                 store.proxyDomains = lists.vpn
@@ -965,7 +965,7 @@ class SectionActivity : AppCompatActivity() {
                 androidx.appcompat.app.AlertDialog.Builder(this@SectionActivity)
                     .setTitle(tr("Удалить конфигурацию?"))
                     .setMessage(tr("Вы уверены, что хотите удалить «{}»?", server.title()))
-                    .setNegativeButton(android.R.string.cancel, null)
+                    .setNegativeButton(tr("Отмена"), null)
                     .setPositiveButton(tr("Удалить")) { _, _ ->
                         store.forget(server)
                         render()
@@ -1003,7 +1003,7 @@ class SectionActivity : AppCompatActivity() {
                     AlertDialog.Builder(this@SectionActivity)
                         .setTitle(tr("Убрать из автозапуска?"))
                         .setMessage(tr("«{}» больше не будет открываться вместе с прокси", name))
-                        .setNegativeButton(android.R.string.cancel, null)
+                        .setNegativeButton(tr("Отмена"), null)
                         .setPositiveButton(tr("Убрать")) { _, _ ->
                             store.launchApps = Autostart.remove(store.launchApps, pkg)
                             render()
@@ -1063,7 +1063,7 @@ class SectionActivity : AppCompatActivity() {
             .setMultiChoiceItems(available.map { it.label }.toTypedArray(), picked) { _, index, value ->
                 picked[index] = value
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(tr("Отмена"), null)
             .setPositiveButton(tr("Добавить")) { _, _ ->
                 val add = available.filterIndexed { index, _ -> picked[index] }.map { it.pkg }
                 if (add.isNotEmpty()) {
@@ -1147,7 +1147,7 @@ class SectionActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle(tr("Удалить конфигурацию?"))
             .setMessage(tr("Вы уверены, что хотите удалить «{}»?", server.title()))
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(tr("Отмена"), null)
             .setPositiveButton(tr("Удалить")) { _, _ ->
                 store.forget(server)
                 render()
@@ -1317,7 +1317,7 @@ class SectionActivity : AppCompatActivity() {
             .setTitle(name)
             .setView(input)
             .setPositiveButton(tr("Сохранить")) { _, _ -> done(input.text.toString().trim()) }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(tr("Отмена"), null)
             .show()
     }
 
