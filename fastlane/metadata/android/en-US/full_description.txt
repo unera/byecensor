@@ -1,18 +1,36 @@
-A local SOCKS5 proxy for Android that runs the Xray kernel as a plain process — with no VPN
-interface, unless you turn tunnel mode on yourself.
+Bye, Censor! is a proxy client for Android that lets your traffic go through a remote server
+without turning on the system VPN — and also turns that VPN on when you need it.
 
-Why: many apps refuse to work while a VPN is on — banks, government services, some messengers.
-They check whether the active network is a VPN transport, and this app in its normal mode creates
-none. The kernel listens on loopback and the apps that support a proxy are pointed at it.
+Three engines in one app: Xray, mieru and NaiveProxy. Profiles of all three live in one list,
+share the same routing, traffic counters and buttons, and are interchangeable.
 
-What it does:
-- Xray kernel with VLESS, VMess, Trojan and Shadowsocks, TCP/WS/gRPC/HTTP2, TLS and REALITY;
-- mieru and NaiveProxy as local client processes next to the kernel, routed through its uplink;
-- domain lists decide what goes direct and what goes through the server, geoip:/geosite: from
-  downloadable geo files, and a proxy mode for the whole phone when tun mode is on;
-- optional autostart of chosen apps once the proxy is up, with your own pauses;
-- traffic counters, a quick settings tile, checks for server, proxy and speed;
-- SOCKS5 and optionally HTTP proxy on localhost, password-protected.
+Why without a VPN: many apps and services refuse to work while a VPN is on — banks, government
+services, some delivery and messenger apps see the VPN transport and block it. In the normal
+mode this app does not create a VPN interface at all: the engine listens on 127.0.0.1 as a local
+SOCKS5 proxy (and an HTTP proxy if you need one), and only the apps you point at it go through
+the server. Everything else — banking apps, Gosuslugi and the like — keeps seeing an ordinary
+mobile or Wi-Fi network. The catch is that the app itself must be able to use a proxy: browsers,
+messengers and YouTube clients like Morphe can be configured once, apps without proxy settings
+stay direct.
 
-Everything is open source, no ads and no tracking. No subscription is needed — bring your own
-server or subscription link.
+One-tap setup for Telegram and WhatsApp: in Connection parameters a button fills the proxy
+details in for you — 127.0.0.1 and the right port. Telegram opens via a ready tg:// link,
+WhatsApp opens wa.me/proxy with the chat and media ports already in place; you only press
+"Done".
+
+And a real VPN: the "vpn mode" switch turns the same engine into a system VPN tunnel — every app
+goes through the server, nothing needs configuring per-app. The system shows the VPN icon, and
+apps that refuse to work with a VPN will refuse here too — that is the mode itself, not a bug.
+
+What else it can do:
+- Xray: VLESS, VMess, Trojan, Shadowsocks; TCP, WebSocket, gRPC, HTTP/2; TLS, REALITY, uTLS;
+- mieru and NaiveProxy as local clients next to the kernel, through its uplink;
+- routing: lists of what goes direct and what goes through the server, geoip:/geosite:
+  categories from downloadable geo files (three sources to choose from);
+- optional autostart of chosen apps once the proxy is up, with your own pauses between them;
+- subscription links, server checks, tunnel checks and a speed test;
+- traffic counters, a quick settings tile, a kernel journal and a local HTTP journal reader;
+- SOCKS5 and optionally HTTP proxy on localhost, protected by login and password.
+
+Interface in Russian, English and Chinese. Open source (MIT), no ads, no trackers.
+Bring your own server or subscription link.

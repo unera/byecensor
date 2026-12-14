@@ -1,1 +1,1 @@
-Локальный SOCKS5-прокси: Xray, mieru, NaiveProxy
+Локальный прокси: Xray, mieru, NaiveProxy — работает без VPN

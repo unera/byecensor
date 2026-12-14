@@ -1,1 +1,1 @@
-Local SOCKS5 proxy with Xray, mieru and NaiveProxy
+Local proxy with Xray, mieru and NaiveProxy — works without VPN
