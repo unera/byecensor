@@ -124,13 +124,26 @@ object Routing {
         return values.map { it.trim() }.filter { it in broken || it in missing }.toSet()
     }
 
+    /**
+     * The entry the kernel is told.
+     *
+     * A leading dot is what people write for "the whole zone" — ".ru" — and the bare form is a
+     * substring in the router, which also catches "www.rutracker.org". So ".ru" becomes
+     * "domain:ru": same intent, but matched on a label boundary. Anything else goes as written.
+     */
+    fun normalized(value: String): String {
+        val trimmed = value.trim()
+        return if (trimmed.length > 1 && trimmed.startsWith(".")) "domain:" + trimmed.substring(1) else trimmed
+    }
+
     /** Split one list into what the kernel wants: names and addresses are different fields. */
     fun split(values: List<String>): Pair<List<String>, List<String>> {
         val names = mutableListOf<String>()
         val addresses = mutableListOf<String>()
         val broken = rejected(values).toSet()
-        for (value in values.map { it.trim() }.filter { it.isNotBlank() }.distinct()) {
-            if (value in broken) continue
+        for (raw in values.map { it.trim() }.filter { it.isNotBlank() }.distinct()) {
+            if (raw in broken) continue
+            val value = normalized(raw)
             val geo = Geo.entry(value)
             if (geo != null) {
                 // the kernel reads geoip: from the ip field and geosite: from the domain field

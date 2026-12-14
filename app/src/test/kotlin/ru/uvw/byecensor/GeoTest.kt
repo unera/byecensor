@@ -92,6 +92,9 @@ class GeoTest {
         // a prefixed domain rule is a name, not a broken address
         assertEquals(emptySet<String>(), Routing.invalid(listOf("domain:ru", "full:rutracker.org"), emptySet(), emptySet()))
         assertEquals(listOf("domain:ru", "habr.com"), Routing.split(listOf("domain:ru", "habr.com")).first)
+        // a leading dot is the zone: .ru is sent to the kernel as domain:ru
+        assertEquals(listOf("domain:ru", "domain:foo"), Routing.split(listOf(".ru", ".foo")).first)
+        assertEquals(emptySet<String>(), Routing.invalid(listOf(".ru", ".foo"), emptySet(), emptySet()))
     }
 
     @Test
