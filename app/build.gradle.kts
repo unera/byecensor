@@ -70,14 +70,15 @@ android {
     }
 }
 
-// Отдельный релиз без ключа был бы неподписанным APK, который никто не поставит: лучше
-// сказать это прямо, чем оставить человека с файлом, который «не устанавливается».
+// Без ключа assembleRelease даёт неподписанный APK — это то, что нужно F-Droid: он собирает
+// и подписывает сам. Свой релиз подписывается, когда BYECENSOR_KEYSTORE задан; без ключа
+// просто говорим об этом в журнал сборки, а не падаем.
 tasks.matching { it.name == "assembleRelease" }.configureEach {
     doFirst {
         if (!haveKey) {
-            throw GradleException(
-                "для assembleRelease нужны BYECENSOR_KEYSTORE и BYECENSOR_KEYSTORE_PASS; " +
-                    "assembleDebug собирается без ключа",
+            logger.warn(
+                "BYECENSOR_KEYSTORE/BYECENSOR_KEYSTORE_PASS не заданы — " +
+                    "APK будет неподписанным (режим F-Droid)",
             )
         }
     }

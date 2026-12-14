@@ -1,0 +1,18 @@
+A local SOCKS5 proxy for Android that runs the Xray kernel as a plain process — with no VPN
+interface, unless you turn tunnel mode on yourself.
+
+Why: many apps refuse to work while a VPN is on — banks, government services, some messengers.
+They check whether the active network is a VPN transport, and this app in its normal mode creates
+none. The kernel listens on loopback and the apps that support a proxy are pointed at it.
+
+What it does:
+- Xray kernel with VLESS, VMess, Trojan and Shadowsocks, TCP/WS/gRPC/HTTP2, TLS and REALITY;
+- mieru and NaiveProxy as local client processes next to the kernel, routed through its uplink;
+- domain lists decide what goes direct and what goes through the server, geoip:/geosite: from
+  downloadable geo files, and a proxy mode for the whole phone when tun mode is on;
+- optional autostart of chosen apps once the proxy is up, with your own pauses;
+- traffic counters, a quick settings tile, checks for server, proxy and speed;
+- SOCKS5 and optionally HTTP proxy on localhost, password-protected.
+
+Everything is open source, no ads and no tracking. No subscription is needed — bring your own
+server or subscription link.

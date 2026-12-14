@@ -1,0 +1,43 @@
+# Draft metadata for https://gitlab.com/fdroid/fdroiddata (MR entry for the main repository).
+# Copy to metadata/ru.uvw.byecensor.yml there and bump commit / version for every release.
+
+Categories:
+  - Internet
+  - Security
+License: MIT
+AuthorName: Dmitry Oboukhov
+SourceCode: https://github.com/unera/byecensor
+IssueTracker: https://github.com/unera/byecensor/issues
+Changelog: https://github.com/unera/byecensor/releases
+
+AutoName: Bye, Censor!
+
+RepoType: git
+Repo: https://github.com/unera/byecensor.git
+
+Builds:
+  - versionName: 0.32.9
+    versionCode: 163
+    commit: 2e5fcf0f8f596d92cb9ad2620159fc15b6ba537d
+    submodules: true
+    subdir: .
+    sudo:
+      - apt-get update
+      - apt-get install -y ninja-build pkg-config ccache python3
+    srclibs:
+      - go@go1.27.0
+    prebuild:
+      # Go from Debian is too old for xray's go.mod (needs 1.27) — build the toolchain from source
+      - pushd $$go$$/src && ./make.bash && popd
+    build:
+      - export PATH="$$go$$/bin:$$PATH"
+      # make builds libxray.so, libmieru.so, libnaive.so, libfdpass.so into jniLibs;
+      # naive's own build.sh fetches Chromium clang / sysroot / NDK r24 (about 20 minutes)
+      - ANDROID_HOME=$$SDK$$ ANDROID_NDK_HOME=$$NDK$$ make libs
+    gradle:
+      - yes
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9.]+$
+CurrentVersion: 0.32.9
+CurrentVersionCode: 163
