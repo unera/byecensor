@@ -18,11 +18,12 @@ Repo: https://github.com/unera/byecensor.git
 Builds:
   - versionName: 0.34.0
     versionCode: 172
-    commit: 714eb772b958ef918c15101a5ea0709fb1bc56a647292bb51378175fbd90456a2a389beaa
+    commit: 714eb772b958ef918c15101a5ea0709fb1bc56a6
     submodules: true
     subdir: .
     sudo:
       - apt-get update
+      - apt-get install -t bookworm-backports -y golang-go
       - apt-get install -y ninja-build pkg-config ccache python3
     srclibs:
       - go@go1.27.0
@@ -33,7 +34,8 @@ Builds:
       - export PATH="$$go$$/bin:$$PATH"
       # make builds libxray.so, libmieru.so, libnaive.so, libfdpass.so into jniLibs;
       # naive's own build.sh fetches Chromium clang / sysroot / NDK r24 (about 20 minutes)
-      - ANDROID_HOME=$$SDK$$ ANDROID_NDK_HOME=$$NDK$$ make libs
+      - sdkmanager "ndk;29.0.14206865"
+      - ANDROID_HOME=$$SDK$$ ANDROID_NDK_HOME=$$SDK$$/ndk/29.0.14206865 make libs
     gradle:
       - yes
 
