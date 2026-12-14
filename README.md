@@ -52,14 +52,30 @@ VPN icon those apps check for. Banks and government services will refuse to work
 
 The kernel binary is packaged as `lib/arm64-v8a/libxray.so`. That is not a trick for its own sake:
 since Android 10 an app may not execute a file from its own data directory, and the native library
-directory is the only place it may run from. `scripts/fetch-core.sh` downloads it before a build;
-the binary is not committed.
+directory is the only place it may run from.
 
-The mieru client is packaged the same way, as `lib/arm64-v8a/libmieru.so`, and fetched by
-`scripts/fetch-mieru.sh` from mieru's own Android release. It is not a library either: the service
-starts it as a process with `MIERU_CONFIG_JSON_FILE` and `HOME` pointing into the app's files, and
-the profile that came from the paste is handed over whole — multiplexing level, handshake mode and
-traffic pattern included, none of which this app models as fields.
+All four native pieces are built from source by `make`: the kernel and the mieru and naive clients
+are git submodules under `third_party/` pinned to the versions the app ships, and `libfdpass.so`
+is our own C in `app/src/main/cpp`. `make` puts the libraries into
+`app/src/main/jniLibs/arm64-v8a/`; they are not committed.
+
+    git submodule update --init --depth 1
+    make
+
+The build is keyed by the source revision (the commit plus the dirty state of the tree): a library
+already built from the current sources is not rebuilt, and a submodule update or an edited source
+file rebuilds only that library. `make clean` drops the built libraries and the state. It needs Go
+(the toolchain the module asks for is downloaded automatically), the Android NDK for fdpass, and
+ninja, pkg-config and ccache for naive. `scripts/fetch-core.sh`, `fetch-mieru.sh` and
+`fetch-naive.sh` still exist for taking the upstream releases quickly, but the build proper is
+`make`.
+
+The mieru client is packaged the same way, as `lib/arm64-v8a/libmieru.so`. It is not a library
+either: the service starts it as a process with `MIERU_CONFIG_JSON_FILE` and `HOME` pointing into
+the app's files, and the profile that came from the paste is handed over whole — multiplexing
+level, handshake mode and traffic pattern included, none of which this app models as fields. The
+naive client is the same shape: `libnaive.so`, a `config.json` with a loopback SOCKS door and the
+HTTPS (or QUIC) URL of the server.
 
 The kernel is started by a foreground service and reads a config generated on the fly. Readiness is
 "the port answers", not "a line appeared in the log" — with `loglevel: warning` the kernel never

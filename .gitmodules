@@ -1,0 +1,9 @@
+[submodule "third_party/xray-core"]
+	path = third_party/xray-core
+	url = https://github.com/XTLS/Xray-core
+[submodule "third_party/mieru"]
+	path = third_party/mieru
+	url = https://github.com/enfein/mieru
+[submodule "third_party/naiveproxy"]
+	path = third_party/naiveproxy
+	url = https://github.com/klzgrad/naiveproxy
