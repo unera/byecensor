@@ -21,7 +21,7 @@ VERSION="${NAIVE_VERSION:-v154.0.8037.49-5}"
 SHA256="3a532e6894d87c1fca5c527d3598892627829c76cb5b75ed831555f384841bd0"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 TARGET="$HERE/app/src/main/jniLibs/arm64-v8a"
-ASSET="naiveproxy-plugin-${VERSION#v}-arm64-v8a.apk"
+ASSET="naiveproxy-plugin-${VERSION}-arm64-v8a.apk"
 
 mkdir -p "$TARGET"
 WORK="$(mktemp -d)"
