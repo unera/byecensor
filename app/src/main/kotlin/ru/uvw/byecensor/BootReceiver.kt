@@ -1,5 +1,7 @@
 package ru.uvw.byecensor
 
+import ru.uvw.byecensor.logic.tr
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -33,7 +35,7 @@ class BootReceiver : BroadcastReceiver() {
         if (started.isSuccess) runCatching { TunService.reconcile(context) }
         started.onFailure { error ->
             val reason = error.message ?: error.javaClass.simpleName
-            ProxyService.State.log("автозапуск (${intent.action}): $reason")
+            ProxyService.State.log(tr("автозапуск ({}): {}", intent.action, reason))
             invite(context, reason)
         }
     }
@@ -43,7 +45,7 @@ class BootReceiver : BroadcastReceiver() {
         val manager = context.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(NotificationChannel(
-                "autostart", "Автозапуск", NotificationManager.IMPORTANCE_DEFAULT,
+                "autostart", tr("Автозапуск"), NotificationManager.IMPORTANCE_DEFAULT,
             ))
         }
         val open = PendingIntent.getActivity(
@@ -51,10 +53,10 @@ class BootReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification = Notification.Builder(context, "autostart")
-            .setContentTitle("Прокси не поднялся сам")
-            .setContentText("Android не разрешил запуск из фона. Нажмите, чтобы включить")
+            .setContentTitle(tr("Прокси не поднялся сам"))
+            .setContentText(tr("Android не разрешил запуск из фона. Нажмите, чтобы включить"))
             .setStyle(Notification.BigTextStyle().bigText(
-                "Android не разрешил запуск из фона: $reason\nНажмите, чтобы включить прокси вручную",
+                tr("Android не разрешил запуск из фона: {}\nНажмите, чтобы включить прокси вручную", reason),
             ))
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentIntent(open)

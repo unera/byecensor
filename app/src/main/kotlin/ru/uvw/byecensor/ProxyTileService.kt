@@ -1,5 +1,7 @@
 package ru.uvw.byecensor
 
+import ru.uvw.byecensor.logic.tr
+
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.service.quicksettings.Tile
@@ -25,7 +27,7 @@ class ProxyTileService : TileService() {
         store.viaServer = !store.viaServer
         // one command that rebuilds the kernel: stopping and starting separately races with
         // ourselves and leaves the proxy down
-        runCatching { ProxyService.reload(this, "плитка") }
+        runCatching { ProxyService.reload(this, tr("плитка")) }
         // the tile switches the same thing the big button does, and the tun interface follows it
         TunService.reconcile(this)
         paint()
@@ -43,10 +45,10 @@ class ProxyTileService : TileService() {
         tile.label = "Bye, Censor!"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = when {
-                !viaServer -> "напрямую"
-                TunService.State.up -> "через ${store.selected()?.title() ?: "сервер"} · vpn"
-                store.tunMode -> "через ${store.selected()?.title() ?: "сервер"} · vpn не поднят"
-                else -> "через ${store.selected()?.title() ?: "сервер"}"
+                !viaServer -> tr("напрямую")
+                TunService.State.up -> tr("через {} · vpn", store.selected()?.title() ?: "сервер")
+                store.tunMode -> tr("через {} · vpn не поднят", store.selected()?.title() ?: "сервер")
+                else -> tr("через {}", store.selected()?.title() ?: "сервер")
             }
         }
         tile.updateTile()

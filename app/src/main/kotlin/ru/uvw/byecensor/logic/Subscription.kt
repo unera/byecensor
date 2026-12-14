@@ -18,7 +18,7 @@ object Subscription {
      */
     fun fetch(url: String): List<Server> {
         require(url.startsWith("http://") || url.startsWith("https://")) {
-            "адрес подписки должен начинаться с http:// или https://"
+            tr("адрес подписки должен начинаться с http:// или https://")
         }
         val body = download(url)
         val plain = Server.parseAll(body)
@@ -29,7 +29,7 @@ object Subscription {
         }.getOrNull().orEmpty()
         val fromDecoded = Server.parseAll(decoded)
         if (fromDecoded.isEmpty()) {
-            throw IllegalArgumentException("в ответе нет ссылок: это не подписка или она пуста")
+            throw IllegalArgumentException(tr("в ответе нет ссылок: это не подписка или она пуста"))
         }
         return fromDecoded
     }
@@ -44,7 +44,7 @@ object Subscription {
         }
         try {
             val code = connection.responseCode
-            if (code !in 200..299) throw IllegalArgumentException("подписка ответила кодом $code")
+            if (code !in 200..299) throw IllegalArgumentException(tr("подписка ответила кодом {}", code))
             return connection.inputStream.bufferedReader().readText()
         } finally {
             connection.disconnect()

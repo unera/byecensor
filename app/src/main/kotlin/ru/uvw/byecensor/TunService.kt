@@ -1,5 +1,7 @@
 package ru.uvw.byecensor
 
+import ru.uvw.byecensor.logic.tr
+
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
@@ -36,16 +38,16 @@ class TunService : VpnService() {
         if (descriptor == null) {
             // no consent, or the system refused: the switch goes back and the app says why
             State.fd = -1
-            ProxyService.State.error = "нет разрешения на VPN: туннель не поднялся"
-            ProxyService.State.log("ошибка: разрешение на VPN не выдано — tun не поднялся")
+            ProxyService.State.error = tr("нет разрешения на VPN: туннель не поднялся")
+            ProxyService.State.log(tr("ошибка: разрешение на VPN не выдано — tun не поднялся"))
             stopSelf()
             return START_NOT_STICKY
         }
         tun = descriptor
         State.fd = descriptor.fd
-        ProxyService.State.log("tun: интерфейс поднят, дескриптор ${descriptor.fd}")
+        ProxyService.State.log(tr("tun: интерфейс поднят, дескриптор {}", descriptor.fd))
         // the kernel takes the descriptor at startup, so it has to be restarted to pick it up
-        runCatching { ProxyService.reload(this, "tun поднят") }
+        runCatching { ProxyService.reload(this, tr("tun поднят")) }
         return START_STICKY
     }
 
@@ -61,13 +63,13 @@ class TunService : VpnService() {
         .apply {
             // our own sockets stay outside: the tunnel's uplink is one of them
             runCatching { addDisallowedApplication(packageName) }
-                .onFailure { ProxyService.State.log("tun: себя из туннеля исключить не вышло: ${it.message}") }
+                .onFailure { ProxyService.State.log(tr("tun: себя из туннеля исключить не вышло: {}", it.message)) }
         }
         .establish()
 
     /** The system took the interface away (another VPN came up, or the person revoked it). */
     override fun onRevoke() {
-        ProxyService.State.log("tun: система отобрала интерфейс")
+        ProxyService.State.log(tr("tun: система отобрала интерфейс"))
         shut()
         stopSelf()
         super.onRevoke()
@@ -93,8 +95,8 @@ class TunService : VpnService() {
         // the whole phone was still tunneled. So the kernel is rebuilt without the tun — its copy
         // dies with the process — and the system is asked afterwards whether the interface is gone.
         if (was >= 0) {
-            ProxyService.State.log("tun: интерфейс закрыт")
-            runCatching { ProxyService.reload(this, "tun снят") }
+            ProxyService.State.log(tr("tun: интерфейс закрыт"))
+            runCatching { ProxyService.reload(this, tr("tun снят")) }
         }
     }
 
@@ -175,7 +177,7 @@ class TunService : VpnService() {
                 }
             }.getOrDefault(false)
             if (!still) return
-            ProxyService.State.log("tun: интерфейс всё ещё поднят — снимаю ещё раз")
+            ProxyService.State.log(tr("tun: интерфейс всё ещё поднят — снимаю ещё раз"))
             stop(context)
         }
 

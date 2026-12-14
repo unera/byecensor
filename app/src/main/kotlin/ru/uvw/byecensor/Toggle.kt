@@ -1,5 +1,7 @@
 package ru.uvw.byecensor
 
+import ru.uvw.byecensor.logic.tr
+
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
@@ -38,7 +40,7 @@ class Toggle(
         knob.color = Color.parseColor("#e8e8e8")
         track.color = if (checked) Color.parseColor("#2a6bd4") else Color.parseColor("#262626")
         isClickable = true
-        contentDescription = if (checked) "режим vpn включён" else "режим vpn выключен"
+        contentDescription = if (checked) tr("режим vpn включён") else tr("режим vpn выключен")
     }
 
     /** Programmatic change, without telling the listener: used to undo a refused switch. */
@@ -74,7 +76,7 @@ class Toggle(
     override fun performClick(): Boolean {
         super.performClick()
         isChecked = !isChecked
-        contentDescription = if (isChecked) "режим vpn включён" else "режим vpn выключен"
+        contentDescription = if (isChecked) tr("режим vpn включён") else tr("режим vpn выключен")
         animateTo(if (isChecked) 1f else 0f)
         onChange(isChecked)
         return true

@@ -1,5 +1,7 @@
 package ru.uvw.byecensor
 
+import ru.uvw.byecensor.logic.tr
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -116,16 +118,16 @@ class ProxyService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_RELOAD -> {
-                startForeground(NOTIFICATION_ID, notification("Перечитываю настройки…"))
-                val reason = intent.getStringExtra(EXTRA_REASON) ?: "без причины"
-                State.event("перезапуск: $reason")
+                startForeground(NOTIFICATION_ID, notification(tr("Перечитываю настройки…")))
+                val reason = intent.getStringExtra(EXTRA_REASON) ?: tr("без причины")
+                State.event(tr("перезапуск: {}", reason))
                 requestRebuild()
                 return START_STICKY
             }
         }
         if (kernel != null) return START_STICKY
-        State.event("запуск службы")
-        startForeground(NOTIFICATION_ID, notification("Запускаю ядро…"))
+        State.event(tr("запуск службы"))
+        startForeground(NOTIFICATION_ID, notification(tr("Запускаю ядро…")))
         rebuilds.execute { startEverything() }
         return START_STICKY
     }
@@ -191,7 +193,7 @@ class ProxyService : Service() {
             watchGeo()
             runCatching { JournalServer.start(this, Store(this).journalPort) }
         }
-        started.onFailure { fail(it.message ?: "ядро не запустилось") }
+        started.onFailure { fail(it.message ?: tr("ядро не запустилось")) }
         return started.isSuccess
     }
 
@@ -205,7 +207,7 @@ class ProxyService : Service() {
         startFrontPorts()
         val started = runCatching { launchKernel() }
         started.onSuccess { holdWakeLock() }
-        started.onFailure { fail(it.message ?: "ядро не запустилось") }
+        started.onFailure { fail(it.message ?: tr("ядро не запустилось")) }
     }
 
 
@@ -260,7 +262,7 @@ class ProxyService : Service() {
                 // and that used to rebuild the kernel once right after every start — a restart
                 // nobody asked for, which looked exactly like a bug.
                 if (System.currentTimeMillis() - State.startedAt < 10_000) {
-                    State.log("сеть доступна, но ядро только запущено — перезапуск не нужен")
+                    State.log(tr("сеть доступна, но ядро только запущено — перезапуск не нужен"))
                     return
                 }
                 // The default network is announced again and again on a flapping mobile link —
@@ -271,7 +273,7 @@ class ProxyService : Service() {
                 val transport = transportOf(capabilities)
                 val lost = System.currentTimeMillis() - networkLostAt < 30_000
                 if (transport == networkTransport && !lost) {
-                    State.log("сеть доступна, вид связи не менялся — перезапуск не нужен")
+                    State.log(tr("сеть доступна, вид связи не менялся — перезапуск не нужен"))
                     return
                 }
                 networkTransport = transport
@@ -279,14 +281,14 @@ class ProxyService : Service() {
                 // Not a restart on the spot: a network event is a reason to *check*, because most
                 // of them (a new cell, a repeated announcement) leave the tunnel working. The chain
                 // probes through the proxy three times and rebuilds only if all three fail.
-                networkEvent("сменился вид связи (${nameOf(transport)})")
+                networkEvent(tr("сменился вид связи ({})", nameOf(transport)))
             }
 
             override fun onLost(network: android.net.Network) {
                 val capabilities = runCatching { manager.getNetworkCapabilities(network) }.getOrNull()
                 if (capabilities?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true) return
                 networkLostAt = System.currentTimeMillis()
-                networkEvent("сеть пропала")
+                networkEvent(tr("сеть пропала"))
             }
 
             override fun onLinkPropertiesChanged(
@@ -309,7 +311,7 @@ class ProxyService : Service() {
                 }
                 linkSignature = signature
                 linkChangedAt = System.currentTimeMillis()
-                networkEvent("сменились свойства канала (${linkProperties.interfaceName})")
+                networkEvent(tr("сменились свойства канала ({})", linkProperties.interfaceName))
             }
         }
         runCatching { manager.registerDefaultNetworkCallback(callback) }
@@ -318,10 +320,10 @@ class ProxyService : Service() {
 
     private fun nameOf(transport: Int): String = when (transport) {
         1 -> "Wi-Fi"
-        2 -> "мобильная"
+        2 -> tr("мобильная")
         3 -> "Ethernet"
         4 -> "Bluetooth"
-        else -> "другая"
+        else -> tr("другая")
     }
 
     /**
@@ -333,7 +335,7 @@ class ProxyService : Service() {
      * cancels the running chain and starts a fresh one.
      */
     private fun networkEvent(what: String) {
-        State.event("сеть: $what")
+        State.event(tr("сеть: {}", what))
         if (kernel == null) return
         val token = chain.getAndIncrement()
         chainStart = System.currentTimeMillis()
@@ -355,10 +357,10 @@ class ProxyService : Service() {
                     Probe.socks(store.port, store.user, store.password, timeoutMs = 3_000)
                 }.getOrNull()
                 if (answer?.ok == true) {
-                    State.event("сеть: проба прошла — туннель жив, ничего не трогаю")
+                    State.event(tr("сеть: проба прошла — туннель жив, ничего не трогаю"))
                     chain.getAndIncrement()
                 } else {
-                    State.event("сеть: проба не прошла (${answer?.text ?: "нет ответа"})")
+                    State.event(tr("сеть: проба не прошла ({})", answer?.text ?: "нет ответа"))
                     scheduleProbe(token, attempt + 1)
                 }
             }, delays[attempt], java.util.concurrent.TimeUnit.MILLISECONDS)
@@ -374,7 +376,7 @@ class ProxyService : Service() {
         runCatching {
             getSystemService(ConnectivityManager::class.java)?.bindProcessToNetwork(null)
         }
-        State.event("сеть: три пробы подряд не прошли — сбрасываю привязку и пересобираю ядро")
+        State.event(tr("сеть: три пробы подряд не прошли — сбрасываю привязку и пересобираю ядро"))
         rebuilds.execute { replaceKernel() }
         val confirm = chain.get()
         runCatching {
@@ -385,9 +387,9 @@ class ProxyService : Service() {
                     Probe.socks(store.port, store.user, store.password, timeoutMs = 3_000)
                 }.getOrNull()?.ok == true
                 if (ok) {
-                    State.event("сеть: после пересборки туннель поднялся")
+                    State.event(tr("сеть: после пересборки туннель поднялся"))
                 } else {
-                    State.event("сеть: после пересборки туннель молчит — жду следующего события")
+                    State.event(tr("сеть: после пересборки туннель молчит — жду следующего события"))
                 }
             }, 5_000, java.util.concurrent.TimeUnit.MILLISECONDS)
         }
@@ -426,14 +428,14 @@ class ProxyService : Service() {
         }
         val token = healthToken.incrementAndGet()
         val failures = java.util.concurrent.atomic.AtomicInteger(1)
-        State.event("ошибка: проба не прошла — проверяю ещё раз через 5, 15 и 25 секунд")
+        State.event(tr("ошибка: проба не прошла — проверяю ещё раз через 5, 15 и 25 секунд"))
         for (delay in VERIFY_DELAYS) {
             scheduler.schedule({
                 if (token != healthToken.get() || kernel == null) return@schedule
                 if (probeThroughTunnel()) {
                     // the tunnel answered after all: a slow moment, not a failure
                     healthToken.incrementAndGet()
-                    State.event("ошибка: проба прошла со второй попытки — туннель жив")
+                    State.event(tr("ошибка: проба прошла со второй попытки — туннель жив"))
                     return@schedule
                 }
                 failures.incrementAndGet()
@@ -442,7 +444,7 @@ class ProxyService : Service() {
         scheduler.schedule({
             if (token != healthToken.get() || kernel == null) return@schedule
             if (failures.get() < VERIFY_DELAYS.size + 1) return@schedule
-            State.event("ошибка: туннель не отвечает ${failures.get()} пробы подряд — пересобираю ядро")
+            State.event(tr("ошибка: туннель не отвечает {} пробы подряд — пересобираю ядро", failures.get()))
             runCatching {
                 getSystemService(ConnectivityManager::class.java)?.bindProcessToNetwork(null)
             }
@@ -483,7 +485,7 @@ class ProxyService : Service() {
                     it.start()
                     frontPorts += it
                 }
-            }.onFailure { State.log("порт $port занять не удалось: ${it.message}") }
+            }.onFailure { State.log(tr("порт {} занять не удалось: {}", port, it.message)) }
         }
     }
 
@@ -515,7 +517,7 @@ class ProxyService : Service() {
                 Mieru.resolve(name) ?: Mieru.resolve(name)
             }.also { prepared ->
                 val (domains, literals) = Mieru.addresses(prepared)
-                State.log("mieru: профиль готов, домены=$domains адреса=$literals")
+                State.log(tr("mieru: профиль готов, домены={} адреса={}", domains, literals))
             }
         }
         // the local client comes up first: the kernel's outbound is pointed at the door it opens
@@ -530,7 +532,7 @@ class ProxyService : Service() {
         // tunnel instead of a manual toggle.
         if (uplinkPort < 0) {
             uplinkPort = -uplinkPort
-            State.log("аплинк не поднялся — пересоберу ядро через 3 секунды")
+            State.log(tr("аплинк не поднялся — пересоберу ядро через 3 секунды"))
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                 runCatching { rebuilds.execute { replaceKernel() } }
             }, 3_000)
@@ -573,7 +575,7 @@ class ProxyService : Service() {
      */
     private fun startMieru(server: Server, profile: JSONObject): Int {
         val binary = File(applicationInfo.nativeLibraryDir, "libmieru.so")
-        require(binary.exists()) { "в приложении нет клиента mieru (libmieru.so)" }
+        require(binary.exists()) { tr("в приложении нет клиента mieru (libmieru.so)") }
         stopMieru()
         val (socksPort, rpcPort) = mieruPorts(Store(this).port)
         val cache = File(filesDir, "mieru-cache").apply { mkdirs() }
@@ -592,7 +594,7 @@ class ProxyService : Service() {
         mieru = proc
         // the numbers matter when the port does not answer: without them the next reader has to
         // guess which door the client was told to open
-        State.log("mieru: старт, socks=$socksPort rpc=$rpcPort")
+        State.log(tr("mieru: старт, socks={} rpc={}", socksPort, rpcPort))
         Thread {
             runCatching {
                 proc.inputStream.bufferedReader().forEachLine { line ->
@@ -606,7 +608,7 @@ class ProxyService : Service() {
             }
             if (mieru === proc) mieru = null
             State.log(
-                "mieru: клиент остановился (код ${runCatching { proc.waitFor() }.getOrDefault(-999)})",
+                tr("mieru: клиент остановился (код {})", runCatching { proc.waitFor() }.getOrDefault(-999)),
             )
         }.apply { isDaemon = true; start() }
 
@@ -626,8 +628,8 @@ class ProxyService : Service() {
         }
         if (!open) {
             State.log(
-                "mieru: клиент не открыл порт $socksPort за 5 секунд " +
-                    "(процесс ${if (proc.isAlive) "жив" else "умер"})",
+                tr("mieru: клиент не открыл порт {} за 5 секунд ", socksPort) +
+                    tr("(процесс {})", if (proc.isAlive) "жив" else "умер"),
             )
         }
         return if (open) socksPort else -socksPort
@@ -672,7 +674,7 @@ class ProxyService : Service() {
      */
     private fun startNaive(server: Server): Int {
         val binary = File(applicationInfo.nativeLibraryDir, "libnaive.so")
-        require(binary.exists()) { "в приложении нет клиента naive (libnaive.so)" }
+        require(binary.exists()) { tr("в приложении нет клиента naive (libnaive.so)") }
         stopNaive()
         val socksPort = naiveSocksPort(Store(this).port)
         val configFile = File(filesDir, "naive.json")
@@ -685,7 +687,7 @@ class ProxyService : Service() {
         builder.redirectErrorStream(true)
         val proc = builder.start()
         naive = proc
-        State.log("naive: старт, socks=$socksPort ${server.transport}://${server.host}:${server.port}")
+        State.log(tr("naive: старт, socks={} {}://{}:{}", socksPort, server.transport, server.host, server.port))
         Thread {
             runCatching {
                 proc.inputStream.bufferedReader().forEachLine { line ->
@@ -703,7 +705,7 @@ class ProxyService : Service() {
             }
             if (naive === proc) naive = null
             State.log(
-                "naive: клиент остановился (код ${runCatching { proc.waitFor() }.getOrDefault(-999)})",
+                tr("naive: клиент остановился (код {})", runCatching { proc.waitFor() }.getOrDefault(-999)),
             )
         }.apply { isDaemon = true; start() }
 
@@ -720,8 +722,8 @@ class ProxyService : Service() {
         }
         if (!open) {
             State.log(
-                "naive: клиент не открыл порт $socksPort за 5 секунд " +
-                    "(процесс ${if (proc.isAlive) "жив" else "умер"})",
+                tr("naive: клиент не открыл порт {} за 5 секунд ", socksPort) +
+                    tr("(процесс {})", if (proc.isAlive) "жив" else "умер"),
             )
         }
         return if (open) socksPort else -socksPort
@@ -769,7 +771,7 @@ class ProxyService : Service() {
             val bad = Geo.missing(values, geoip, geosite).map { it.entry }.toSet()
             for (value in values) {
                 if (value.trim() in bad) {
-                    State.log("маршрутизация: ${value.trim()} не найдено в геофайлах — правило пропущено")
+                    State.log(tr("маршрутизация: {} не найдено в геофайлах — правило пропущено", value.trim()))
                 }
             }
             return values.filter { it.trim() !in bad }
@@ -803,13 +805,13 @@ class ProxyService : Service() {
                     now.geoCheckedAt = System.currentTimeMillis()
                     if (now.geoSource == source.key) now.geoFilesSource = source.key
                     if (changed && kernel != null) {
-                        State.event("геоданные: файл обновился — перезапускаю ядро")
+                        State.event(tr("геоданные: файл обновился — перезапускаю ядро"))
                         runCatching {
                             rebuilds.execute { if (kernel != null) replaceKernel() }
                         }
                     }
                 } catch (error: Throwable) {
-                    State.log("геоданные: не скачалось — ${error.message}")
+                    State.log(tr("геоданные: не скачалось — {}", error.message))
                 } finally {
                     geoBusy.set(false)
                 }
@@ -901,7 +903,7 @@ class ProxyService : Service() {
 
     private fun startKernel(config: String, tunFd: Int = -1): Unit {
         val binary = File(applicationInfo.nativeLibraryDir, "libxray.so")
-        require(binary.exists()) { "в приложении нет ядра (libxray.so)" }
+        require(binary.exists()) { tr("в приложении нет ядра (libxray.so)") }
         // geo data lives in filesDir/geo and only when the person chose a source for it; the
         // kernel reads XRAY_LOCATION_ASSET and gets whatever is there (possibly nothing)
         val assets = Geo.dir(filesDir).apply { mkdirs() }
@@ -930,7 +932,7 @@ class ProxyService : Service() {
         ) ?: run {
             // an interface with nothing behind it would black-hole the phone, so it goes first
             if (TunService.State.up) runCatching { TunService.stop(this) }
-            throw IllegalStateException("ядро не запустилось: нет нативной части или отказ exec")
+            throw IllegalStateException(tr("ядро не запустилось: нет нативной части или отказ exec"))
         }
         kernel = spawned
         State.running = true
@@ -952,10 +954,10 @@ class ProxyService : Service() {
             // going into an interface nobody reads, and every app reports "no network" with
             // nothing on the screen explaining why. The interface goes down with the kernel.
             if (!replacing && TunService.State.up) {
-                State.log("ошибка: ядро остановилось — снимаю vpn, иначе телефон останется без сети")
+                State.log(tr("ошибка: ядро остановилось — снимаю vpn, иначе телефон останется без сети"))
                 runCatching { TunService.stop(this) }
             }
-            if (!replacing) notify("Ядро остановилось")
+            if (!replacing) notify(tr("Ядро остановилось"))
         }.apply { isDaemon = true; start() }
 
         // Ready means "the kernel's own port answers", not "a line appeared in the log" and not
@@ -978,15 +980,15 @@ class ProxyService : Service() {
                 Thread.sleep(200)
             }
             if (kernel === spawned && !State.ready) {
-                State.error = "ядро не открыло порт $port за 15 секунд"
-                State.log("ошибка: ${State.error}")
+                State.error = tr("ядро не открыло порт {} за 15 секунд", port)
+                State.log(tr("ошибка: {}", State.error))
                 // same black hole, caught in time: an interface with nothing behind it is worse
                 // than no tunnel at all
                 if (TunService.State.up) {
-                    State.log("ошибка: ядро не поднялось — снимаю vpn")
+                    State.log(tr("ошибка: ядро не поднялось — снимаю vpn"))
                     runCatching { TunService.stop(this) }
                 }
-                notify("Ядро не открыло порт $port")
+                notify(tr("Ядро не открыло порт {}", port))
             }
         }.apply { isDaemon = true; start() }
     }
@@ -1027,7 +1029,7 @@ class ProxyService : Service() {
                     android.system.Os.kill(pid, android.system.OsConstants.SIGKILL)
                     true
                 }.getOrDefault(false)
-                if (killed) State.log("убит осиротевший процесс ядра pid=$pid")
+                if (killed) State.log(tr("убит осиротевший процесс ядра pid={}", pid))
             }
         }
     }
@@ -1134,7 +1136,7 @@ class ProxyService : Service() {
     private fun fail(message: String) {
         State.running = false
         State.error = message
-        State.log("ошибка: $message")
+        State.log(tr("ошибка: {}", message))
         notify(message)
         stopSelf()
     }
@@ -1156,14 +1158,14 @@ class ProxyService : Service() {
         val store = Store(this)
         val server = store.selected()
         val where = when {
-            !store.viaServer -> "напрямую"
-            server == null -> "напрямую, сервер не выбран"
-            else -> "через ${server.title()}"
+            !store.viaServer -> tr("напрямую")
+            server == null -> tr("напрямую, сервер не выбран")
+            else -> tr("через {}", server.title())
         }
         // the whole phone or only the apps pointed at the port: the difference is one word, and
         // it is the one thing the shade should not leave to guesswork
         val vpn = if (TunService.State.up) " · vpn" else ""
-        return "Соединено $where$vpn"
+        return tr("Соединено {}{}", where, vpn)
     }
 
     private fun notification(text: String, viaServer: Boolean = Store(this).viaServer): Notification {
@@ -1173,7 +1175,7 @@ class ProxyService : Service() {
             // the whole point of this notification is "the proxy is up", so it asks for a
             // normal importance and a channel id of its own (importance cannot be raised later).
             manager.createNotificationChannel(NotificationChannel(
-                CHANNEL, "Прокси работает", NotificationManager.IMPORTANCE_DEFAULT,
+                CHANNEL, tr("Прокси работает"), NotificationManager.IMPORTANCE_DEFAULT,
             ))
         }
         val open = PendingIntent.getActivity(
@@ -1274,7 +1276,7 @@ class ProxyService : Service() {
          * a Telegram address is not. A date on every line of a busy journal is noise, a missing date
          * on "перезапуск: ..." is a question nobody can answer later.
          */
-        private val MILESTONE = Regex("""^(перезапуск|запуск службы|ошибка|tun|сеть)[:\s]""")
+        private val MILESTONE = Regex("^(перезапуск|restart|запуск службы|service start|started|ошибка|error|tun|сеть|network)[:\\s]")
 
         private fun now(dated: Boolean = false): String {
             val pattern = if (dated) "dd.MM.yyyy HH:mm:ss" else "HH:mm:ss"
@@ -1445,7 +1447,7 @@ class ProxyService : Service() {
          * @param reason who asked, in one short word — it goes into the journal, because a restart
          *   nobody can explain is impossible to diagnose (and restarts were exactly that).
          */
-        fun reload(context: Context, reason: String = "без причины") {
+        fun reload(context: Context, reason: String = tr("без причины")) {
             context.startForegroundService(
                 Intent(context, ProxyService::class.java)
                     .setAction(ACTION_RELOAD)

@@ -1,5 +1,7 @@
 package ru.uvw.byecensor
 
+import ru.uvw.byecensor.logic.tr
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -98,13 +100,13 @@ class SectionActivity : AppCompatActivity() {
     }
 
     private fun title(): String = when (section) {
-        "params" -> "Параметры подключения"
-        "update" -> "Автоматическое обновление программы"
-        "routing" -> "Маршрутизация"
-        "subscription" -> "Подписка"
-        "servers" -> "Серверы"
-        "launch" -> "Автозапуск приложений"
-        "log" -> "Журнал ядра"
+        "params" -> tr("Параметры подключения")
+        "update" -> tr("Автоматическое обновление программы")
+        "routing" -> tr("Маршрутизация")
+        "subscription" -> tr("Подписка")
+        "servers" -> tr("Серверы")
+        "launch" -> tr("Автозапуск приложений")
+        "log" -> tr("Журнал ядра")
         else -> ""
     }
 
@@ -160,7 +162,7 @@ class SectionActivity : AppCompatActivity() {
         header(title())
 
         val intervalCard = Ui.card(this)
-        intervalCard.addView(Ui.title(this, "Проверять обновления"))
+        intervalCard.addView(Ui.title(this, tr("Проверять обновления")))
         val interval = Updater.Interval.of(store.updateInterval)
         intervalCard.addView(Ui.line(this, interval.label).apply {
             setTextColor(Color.parseColor("#7bd88f"))
@@ -168,13 +170,13 @@ class SectionActivity : AppCompatActivity() {
         val detail = Ui.line(this, updateDetail(interval))
         intervalCard.addView(detail)
         intervalCard.addView(Ui.line(this,
-            "Новая версия скачивается сама, а при открытии главного экрана приложение " +
-                "спросит, устанавливать ли её"))
+            tr("Новая версия скачивается сама, а при открытии главного экрана приложение ") +
+                tr("спросит, устанавливать ли её")))
         intervalCard.isClickable = true
         intervalCard.setOnClickListener {
             val options = Updater.Interval.entries.map { it.label }.toTypedArray()
             AlertDialog.Builder(this)
-                .setTitle("Проверять обновления")
+                .setTitle(tr("Проверять обновления"))
                 .setSingleChoiceItems(options, Updater.Interval.entries.indexOf(interval)) { dialog, which ->
                     store.updateInterval = Updater.Interval.entries[which].key
                     dialog.dismiss()
@@ -189,15 +191,15 @@ class SectionActivity : AppCompatActivity() {
         // Скачанное сразу предлагается поставить — ждать следующего входа в главный экран,
         // когда человек уже здесь и явно попросил, было бы странно.
         lateinit var checkButton: TextView
-        val state = Ui.line(this, store.pendingUpdateVersion?.let { "скачано $it, ждёт установки" } ?: "")
-        checkButton = Ui.button(this, "Проверить обновления") { checkNow(checkButton, state) }
+        val state = Ui.line(this, store.pendingUpdateVersion?.let { tr("скачано {}, ждёт установки", it) } ?: "")
+        checkButton = Ui.button(this, tr("Проверить обновления")) { checkNow(checkButton, state) }
         root.addView(checkButton)
         root.addView(state.apply { setPadding(dp(28), 0, dp(28), dp(6)) })
 
         val pending = store.pendingUpdate(this)
         val pendingVersion = store.pendingUpdateVersion
         if (pending != null && pendingVersion != null && Updater.newer(pendingVersion, Updater.currentVersion(this))) {
-            root.addView(Ui.button(this, "Установить обновление $pendingVersion") {
+            root.addView(Ui.button(this, tr("Установить обновление {}", pendingVersion)) {
                 UpdateUi.install(this, pending) {
                     store.pendingUpdateVersion = null
                     store.pendingUpdateFile = null
@@ -209,24 +211,24 @@ class SectionActivity : AppCompatActivity() {
         // экран, и хорошо бы, чтобы человек узнал об этом здесь, а не в момент обновления.
         canInstall = Updater.canInstall(this)
         val integration = Ui.card(this)
-        integration.addView(Ui.title(this, "Интеграция с Android"))
+        integration.addView(Ui.title(this, tr("Интеграция с Android")))
         integration.addView(Ui.state(
             this,
-            if (canInstall) "установка программ: разрешено" else "установка программ: запрещено",
+            if (canInstall) tr("установка программ: разрешено") else tr("установка программ: запрещено"),
             canInstall,
         ))
         integration.addView(Ui.line(this,
-            "Без этого разрешения приложение не может поставить скачанное обновление. " +
-                "Разрешение даётся системе, а не приложению: Android откроет свой экран"))
+            tr("Без этого разрешения приложение не может поставить скачанное обновление. ") +
+                tr("Разрешение даётся системе, а не приложению: Android откроет свой экран")))
         // Тап по всему пункту, а не отдельная кнопка: пункт и есть одно действие, и вторая
         // кнопка внутри него только спрашивала, которую из двух нажимать.
-        integration.addView(Ui.line(this, "нажмите, чтобы открыть настройки Android", mono = false).apply {
+        integration.addView(Ui.line(this, tr("нажмите, чтобы открыть настройки Android"), mono = false).apply {
             setTextColor(Color.parseColor("#4f8fe0"))
         })
         integration.isClickable = true
         integration.setOnClickListener {
             runCatching { Updater.openInstallPermission(this) }
-                .onFailure { toast("системный экран не открылся: ${it.message}") }
+                .onFailure { toast(tr("системный экран не открылся: {}", it.message)) }
         }
         root.addView(integration)
     }
@@ -235,14 +237,14 @@ class SectionActivity : AppCompatActivity() {
     private fun checkNow(button: TextView, state: TextView) {
         button.isEnabled = false
         button.alpha = 0.6f
-        button.text = "проверяю…"
+        button.text = tr("проверяю…")
         state.text = ""
         Thread {
             val outcome = Updater.checkAndDownload(this)
             runOnUiThread {
                 button.isEnabled = true
                 button.alpha = 1f
-                button.text = "Проверить обновления"
+                button.text = tr("Проверить обновления")
                 val file = outcome.file
                 val version = outcome.version
                 if (file == null || version == null) {
@@ -251,12 +253,12 @@ class SectionActivity : AppCompatActivity() {
                 }
                 store.pendingUpdateVersion = version
                 store.pendingUpdateFile = file.name
-                state.text = "скачано $version, ждёт установки"
+                state.text = tr("скачано {}, ждёт установки", version)
                 // Отказ здесь не отменяет обновление: файл остаётся, и главный экран спросит
                 // сам — ровно так, как если бы версию нашла фоновая проверка.
                 UpdateUi.offerInstall(
                     this, version, file,
-                    onDecline = { toast("обновление $version ждёт: спрошу на главном экране") },
+                    onDecline = { toast(tr("обновление {} ждёт: спрошу на главном экране", version)) },
                     onStarted = {
                         store.pendingUpdateVersion = null
                         store.pendingUpdateFile = null
@@ -268,55 +270,55 @@ class SectionActivity : AppCompatActivity() {
 
     /** Когда проверяли в прошлый раз — и не ждёт ли установки скачанное. */
     private fun updateDetail(interval: Updater.Interval): String {
-        if (interval == Updater.Interval.NEVER) return "проверка выключена"
+        if (interval == Updater.Interval.NEVER) return tr("проверка выключена")
         val last = store.lastUpdateCheck
-        if (last == 0L) return "ещё не проверяли"
+        if (last == 0L) return tr("ещё не проверяли")
         val minutes = (System.currentTimeMillis() - last) / 60_000
         val ago = when {
-            minutes < 1 -> "только что"
-            minutes < 60 -> "$minutes мин назад"
-            minutes < 60 * 24 -> "${minutes / 60} ч назад"
-            else -> "${minutes / (60 * 24)} дн назад"
+            minutes < 1 -> tr("только что")
+            minutes < 60 -> tr("{} мин назад", minutes)
+            minutes < 60 * 24 -> tr("{} ч назад", minutes / 60)
+            else -> tr("{} дн назад", minutes / (60 * 24))
         }
-        return "последняя проверка: $ago"
+        return tr("последняя проверка: {}", ago)
     }
 
     /** Everything an app needs to reach the proxy: the port and the credentials. */
     private fun params() {
         header(title())
-        root.addView(valueRow("Порт", store.port.toString()) { value ->
+        root.addView(valueRow(tr("Порт"), store.port.toString()) { value ->
             val port = value.toIntOrNull()
             if (port == null || port !in 1024..65535) {
-                toast("порт должен быть числом от 1024 до 65535")
+                toast(tr("порт должен быть числом от 1024 до 65535"))
             } else {
                 store.port = port
                 saved()
             }
         })
-        root.addView(valueRow("Логин", store.user) { value ->
-            if (value.isBlank()) toast("логин не может быть пустым") else {
+        root.addView(valueRow(tr("Логин"), store.user) { value ->
+            if (value.isBlank()) toast(tr("логин не может быть пустым")) else {
                 store.user = value
                 saved()
             }
         })
-        root.addView(valueRow("Пароль", store.password) { value ->
-            if (value.isBlank()) toast("пароль не может быть пустым") else {
+        root.addView(valueRow(tr("Пароль"), store.password) { value ->
+            if (value.isBlank()) toast(tr("пароль не может быть пустым")) else {
                 store.password = value
                 saved()
             }
         })
-        root.addView(valueRow("Порт HTTP", store.httpPort.toString()) { value ->
+        root.addView(valueRow(tr("Порт HTTP"), store.httpPort.toString()) { value ->
             val port = value.toIntOrNull()
             if (port == null || (port != 0 && port !in 1024..65535)) {
-                toast("0 — выключить, иначе порт от 1024 до 65535")
+                toast(tr("0 — выключить, иначе порт от 1024 до 65535"))
             } else {
                 store.httpPort = port
                 saved()
             }
         })
         root.addView(Ui.line(this,
-            "HTTP-прокси нужен браузерам: они не умеют SOCKS с паролем. 0 — выключено. " +
-                "Логин и пароль у него те же").apply {
+            tr("HTTP-прокси нужен браузерам: они не умеют SOCKS с паролем. 0 — выключено. ") +
+                tr("Логин и пароль у него те же")).apply {
             setPadding(dp(28), dp(2), dp(28), dp(6))
         })
 
@@ -325,39 +327,39 @@ class SectionActivity : AppCompatActivity() {
         // Логин и пароль берутся из текущих настроек, так что ссылка всегда описывает то, что
         // действительно слушает 127.0.0.1.
         lateinit var telegramButton: TextView
-        telegramButton = Ui.button(this, "Настроить Telegram автоматически") {
+        telegramButton = Ui.button(this, tr("Настроить Telegram автоматически")) {
             configureTelegram(telegramButton)
         }
         root.addView(telegramButton)
         root.addView(Ui.line(this,
-            "Ядро перезапустится, потом откроется Telegram с уже вписанным прокси " +
-                "127.0.0.1:${store.port} — останется включить «Использовать прокси»").apply {
+            tr("Ядро перезапустится, потом откроется Telegram с уже вписанным прокси ") +
+                tr("127.0.0.1:{} — останется включить «Использовать прокси»", store.port)).apply {
             setPadding(dp(28), dp(2), dp(28), dp(6))
         })
 
-        root.addView(valueRow("Порт WhatsApp (чат)", store.waChatPort.toString()) { value ->
+        root.addView(valueRow(tr("Порт WhatsApp (чат)"), store.waChatPort.toString()) { value ->
             val port = value.toIntOrNull()
             if (port == null || (port != 0 && port !in 1024..65535)) {
-                toast("0 — выключить, иначе порт от 1024 до 65535")
+                toast(tr("0 — выключить, иначе порт от 1024 до 65535"))
             } else {
                 store.waChatPort = port
                 saved()
             }
         })
-        root.addView(valueRow("Порт WhatsApp (медиа)", store.waMediaPort.toString()) { value ->
+        root.addView(valueRow(tr("Порт WhatsApp (медиа)"), store.waMediaPort.toString()) { value ->
             val port = value.toIntOrNull()
             if (port == null || (port != 0 && port !in 1024..65535)) {
-                toast("0 — выключить, иначе порт от 1024 до 65535")
+                toast(tr("0 — выключить, иначе порт от 1024 до 65535"))
             } else {
                 store.waMediaPort = port
                 saved()
             }
         })
         root.addView(Ui.line(this,
-            "WhatsApp умеет ходить через собственный прокси-сервер. Впиши порт чата и порт медиа " +
-                "(0 — выключено), а в самом WhatsApp укажи хост 127.0.0.1 и эти порты: " +
-                "Настройки → Данные и хранилище → Прокси → Настроить прокси. Звонки через прокси " +
-                "не работают — это ограничение WhatsApp, а не приложения").apply {
+            tr("WhatsApp умеет ходить через собственный прокси-сервер. Впиши порт чата и порт медиа ") +
+                tr("(0 — выключено), а в самом WhatsApp укажи хост 127.0.0.1 и эти порты: ") +
+                tr("Настройки → Данные и хранилище → Прокси → Настроить прокси. Звонки через прокси ") +
+                tr("не работают — это ограничение WhatsApp, а не приложения")).apply {
             setPadding(dp(28), dp(2), dp(28), dp(6))
         })
 
@@ -371,18 +373,18 @@ class SectionActivity : AppCompatActivity() {
         val waMedia = store.waMediaPort
         if (waChat > 0 && waMedia > 0) {
             lateinit var button: TextView
-            button = Ui.button(this, "Настроить WhatsApp автоматически") {
+            button = Ui.button(this, tr("Настроить WhatsApp автоматически")) {
                 configureWhatsApp(button, waChat, waMedia)
             }
             root.addView(button)
             root.addView(Ui.line(this,
-                "Ядро перезапустится, потом откроется WhatsApp с уже вписанным адресом " +
-                    "127.0.0.1 и портами $waChat и $waMedia — останется нажать «Готово»").apply {
+                tr("Ядро перезапустится, потом откроется WhatsApp с уже вписанным адресом ") +
+                    tr("127.0.0.1 и портами {} и {} — останется нажать «Готово»", waChat, waMedia)).apply {
                 setPadding(dp(28), dp(2), dp(28), dp(6))
             })
         } else {
             root.addView(Ui.line(this,
-                "Задай оба порта — и здесь появится кнопка, которая настроит WhatsApp сама").apply {
+                tr("Задай оба порта — и здесь появится кнопка, которая настроит WhatsApp сама")).apply {
                 setPadding(dp(28), dp(2), dp(28), dp(6))
             })
         }
@@ -395,9 +397,9 @@ class SectionActivity : AppCompatActivity() {
             val label = Ui.line(this@SectionActivity, "")
             val paint = {
                 label.text = when {
-                    !possible -> "Мультиплексирование: недоступно (в ссылке flow=$flow)"
-                    store.muxEnabled -> "Мультиплексирование: включено"
-                    else -> "Мультиплексирование: выключено"
+                    !possible -> tr("Мультиплексирование: недоступно (в ссылке flow={})", flow)
+                    store.muxEnabled -> tr("Мультиплексирование: включено")
+                    else -> tr("Мультиплексирование: выключено")
                 }
                 label.setTextColor(
                     when {
@@ -411,7 +413,7 @@ class SectionActivity : AppCompatActivity() {
             addView(label)
             setOnClickListener {
                 if (!possible) {
-                    toast("эта конфигурация ходит с xtls-rprx-vision, mux с ней несовместим")
+                    toast(tr("эта конфигурация ходит с xtls-rprx-vision, mux с ней несовместим"))
                     return@setOnClickListener
                 }
                 store.muxEnabled = !store.muxEnabled
@@ -419,50 +421,50 @@ class SectionActivity : AppCompatActivity() {
                 // and this row is readable on its own without a redraw
                 store.configDirty = true
                 paint()
-                toast(if (store.muxEnabled) "мультиплексирование включено" else "выключено")
+                toast(if (store.muxEnabled) tr("мультиплексирование включено") else tr("выключено"))
             }
         })
         root.addView(Ui.line(this,
-            "Одно соединение на все запросы вместо нового на каждый. Меньше поводов " +
-                "придраться тому, кто считает соединения, но первый запрос платит за общую " +
-                "сессию. Не работает вместе с xtls-rprx-vision — там mux недоступен").apply {
+            tr("Одно соединение на все запросы вместо нового на каждый. Меньше поводов ") +
+                tr("придраться тому, кто считает соединения, но первый запрос платит за общую ") +
+                tr("сессию. Не работает вместе с xtls-rprx-vision — там mux недоступен")).apply {
             setPadding(dp(28), dp(2), dp(28), dp(6))
         })
-        root.addView(valueRow("Адрес теста скорости", store.speedUrl) { value ->
+        root.addView(valueRow(tr("Адрес теста скорости"), store.speedUrl) { value ->
             if (!value.startsWith("http")) {
-                toast("нужен адрес вида https://…")
+                toast(tr("нужен адрес вида https://…"))
             } else {
                 store.speedUrl = value
                 saved()
             }
         })
         root.addView(Ui.line(this,
-            "Кнопка «скорость» на главном экране скачивает этот адрес через туннель и показывает " +
-                "скорость. По умолчанию — файл Cloudflare на двадцать мегабайт; можно указать свой").apply {
+            tr("Кнопка «скорость» на главном экране скачивает этот адрес через туннель и показывает ") +
+                tr("скорость. По умолчанию — файл Cloudflare на двадцать мегабайт; можно указать свой")).apply {
             setPadding(dp(28), dp(2), dp(28), dp(6))
         })
-        root.addView(Ui.line(this, "Эти значения вводятся в приложении, которое будет ходить через прокси").apply {
+        root.addView(Ui.line(this, tr("Эти значения вводятся в приложении, которое будет ходить через прокси")).apply {
             setPadding(dp(28), dp(10), dp(28), 0)
         })
 
         // The journal's own door: a tool on this phone asks it for the log over loopback. Off by
         // giving it port 0; without the right token the door answers "forbidden" and nothing else.
-        root.addView(Ui.title(this, "Доступ к журналу").apply {
+        root.addView(Ui.title(this, tr("Доступ к журналу")).apply {
             setPadding(dp(24), dp(18), dp(24), dp(4))
         })
-        root.addView(valueRow("Порт журнала", store.journalPort.toString()) { value ->
+        root.addView(valueRow(tr("Порт журнала"), store.journalPort.toString()) { value ->
             val port = value.toIntOrNull()
             if (port == null || (port != 0 && port !in 1024..65535)) {
-                toast("0 — выключить, иначе порт от 1024 до 65535")
+                toast(tr("0 — выключить, иначе порт от 1024 до 65535"))
             } else {
                 store.journalPort = port
                 restartJournal()
                 saved()
             }
         })
-        root.addView(valueRow("Токен журнала", store.journalToken) { value ->
+        root.addView(valueRow(tr("Токен журнала"), store.journalToken) { value ->
             if (value.length < 8) {
-                toast("токен короче 8 символов — такой подберут")
+                toast(tr("токен короче 8 символов — такой подберут"))
             } else {
                 store.journalToken = value
                 restartJournal()
@@ -471,12 +473,12 @@ class SectionActivity : AppCompatActivity() {
         })
         root.addView(Ui.line(this, when {
             store.journalPort > 0 ->
-                "Журнал доступен только с этого телефона: http://127.0.0.1:${store.journalPort}/" +
-                    "journal?token=<токен> — и только пока работает прокси. Токен отличает " +
-                    "инструмент от любого другого приложения на телефоне"
+                tr("Журнал доступен только с этого телефона: http://127.0.0.1:{}/", store.journalPort) +
+                    tr("journal?token=<токен> — и только пока работает прокси. Токен отличает ") +
+                    tr("инструмент от любого другого приложения на телефоне")
             else ->
-                "Дверь закрыта: журнал можно прочитать только на экране «Журнал ядра» — " +
-                    "долгое нажатие копирует его в буфер"
+                tr("Дверь закрыта: журнал можно прочитать только на экране «Журнал ядра» — ") +
+                    tr("долгое нажатие копирует его в буфер")
         }).apply { setPadding(dp(28), dp(2), dp(28), dp(6)) })
     }
 
@@ -491,16 +493,16 @@ class SectionActivity : AppCompatActivity() {
         header(title())
         // The lists are a file: edited on a computer, sent in a chat, pasted back. Both buttons do
         // exactly that, without a text field in between.
-        root.addView(Ui.button(this, "Экспортировать маршруты") { exportRouting() })
-        root.addView(Ui.button(this, "Импортировать из файла") { importRouting() })
+        root.addView(Ui.button(this, tr("Экспортировать маршруты")) { exportRouting() })
+        root.addView(Ui.button(this, tr("Импортировать из файла")) { importRouting() })
         // Файл из телеграма не всегда доходит до выбора файла: некоторые прошивки открывают
         // «Недавние» без проводника. Буфер обмена — путь, который работает всегда.
-        root.addView(Ui.button(this, "Импортировать из буфера") { importRoutingFromClipboard() })
+        root.addView(Ui.button(this, tr("Импортировать из буфера")) { importRoutingFromClipboard() })
         root.addView(Ui.line(this,
-            "Файл — обычный YAML: секции direct и vpn, домены и IP-адреса вперемешку, " +
-                "подсети тоже; с выбранным файлом геоданных — geoip:ru и geosite:category-ru. " +
-                "Зона .ru уходит как domain:ru; без префикса запись — подстрока (keyword:), " +
-                "а для регулярки есть regexp:").apply {
+            tr("Файл — обычный YAML: секции direct и vpn, домены и IP-адреса вперемешку, ") +
+                tr("подсети тоже; с выбранным файлом геоданных — geoip:ru и geosite:category-ru. ") +
+                tr("Зона .ru уходит как domain:ru; без префикса запись — подстрока (keyword:), ") +
+                tr("а для регулярки есть regexp:")).apply {
             setPadding(dp(28), 0, dp(28), dp(8))
         })
         val loaded = geoCodes()
@@ -510,23 +512,23 @@ class SectionActivity : AppCompatActivity() {
             Routing.invalid(store.directDomains + store.proxyDomains, loaded.first, loaded.second)
         }
         domainSection(
-            title = "Напрямую",
-            hint = "Эти домены идут мимо сервера. Долгое нажатие — удалить. Красным — не сработают",
+            title = tr("Напрямую"),
+            hint = tr("Эти домены идут мимо сервера. Долгое нажатие — удалить. Красным — не сработают"),
             values = store.directDomains,
             onForget = { value -> store.directDomains = store.directDomains - value; store.configDirty = true },
             onAdd = { value -> store.directDomains = store.directDomains + value; store.configDirty = true },
             invalid = invalid,
         )
         domainSection(
-            title = "Всегда через прокси",
-            hint = "Эти домены идут через сервер, даже если попали в список выше. Красным — не сработают",
+            title = tr("Всегда через прокси"),
+            hint = tr("Эти домены идут через сервер, даже если попали в список выше. Красным — не сработают"),
             values = store.proxyDomains,
             onForget = { value -> store.proxyDomains = store.proxyDomains - value; store.configDirty = true },
             onAdd = { value -> store.proxyDomains = store.proxyDomains + value; store.configDirty = true },
             invalid = invalid,
         )
         if (invalid.isNotEmpty()) {
-            root.addView(Ui.line(this, "Не сработают: " + invalid.joinToString(", ")).apply {
+            root.addView(Ui.line(this, tr("Не сработают: ") + invalid.joinToString(", ")).apply {
                 setTextColor(Color.parseColor("#e0574f"))
                 setPadding(dp(20), 0, dp(20), dp(8))
             })
@@ -571,29 +573,29 @@ class SectionActivity : AppCompatActivity() {
     private fun geoSection() {
         val current = Geo.source(store.geoSource)
         val card = Ui.card(this)
-        card.addView(Ui.title(this, "Использовать файл геоданных"))
-        card.addView(Ui.line(this, current?.title ?: "не использовать"))
+        card.addView(Ui.title(this, tr("Использовать файл геоданных")))
+        card.addView(Ui.line(this, current?.title ?: tr("не использовать")))
         card.addView(Ui.line(this,
-            "geoip:… и geosite:… в списках работают, только когда файл выбран и скачан. " +
-                "Файл перекачивается раз в сутки; новый файл перезапускает ядро"))
+            tr("geoip:… и geosite:… в списках работают, только когда файл выбран и скачан. ") +
+                tr("Файл перекачивается раз в сутки; новый файл перезапускает ядро")))
         card.setOnClickListener { pickGeoSource() }
         root.addView(card)
         val saved = Geo.source(store.geoFilesSource)
         if (current == null && saved != null && Geo.present(Geo.dir(filesDir))) {
-            root.addView(Ui.line(this, "сохранённые файлы: ${saved.title} — включатся без скачивания")
+            root.addView(Ui.line(this, tr("сохранённые файлы: {} — включатся без скачивания", saved.title))
                 .apply { setPadding(dp(20), dp(6), dp(20), 0) })
         }
         val loaded = geoCodes()
         if (current != null && loaded == null) {
-            root.addView(Ui.line(this, "считаю категории геофайлов…")
+            root.addView(Ui.line(this, tr("считаю категории геофайлов…"))
                 .apply { setPadding(dp(20), dp(6), dp(20), 0) })
             return
         }
         val (geoip, geosite) = loaded ?: (emptySet<String>() to emptySet())
         if (current != null && (geoip.isNotEmpty() || geosite.isNotEmpty())) {
-            root.addView(Ui.line(this, "geoip: ${geoip.size} категорий · geosite: ${geosite.size} категорий")
+            root.addView(Ui.line(this, tr("geoip: {} категорий · geosite: {} категорий", geoip.size, geosite.size))
                 .apply { setPadding(dp(20), dp(6), dp(20), 0) })
-            root.addView(Ui.line(this, "Русский шаблон — нажмите, чтобы добавить в «Напрямую»")
+            root.addView(Ui.line(this, tr("Русский шаблон — нажмите, чтобы добавить в «Напрямую»"))
                 .apply { setPadding(dp(20), dp(8), dp(20), dp(2)) })
             val template = listOf("geoip:ru", "geosite:category-ru", "geoip:private", "geosite:private")
                 .filter { item ->
@@ -630,9 +632,9 @@ class SectionActivity : AppCompatActivity() {
     }
 
     private fun pickGeoSource() {
-        val labels = listOf("не использовать") + Geo.SOURCES.map { it.title }
+        val labels = listOf(tr("не использовать")) + Geo.SOURCES.map { it.title }
         AlertDialog.Builder(this)
-            .setTitle("Использовать файл геоданных")
+            .setTitle(tr("Использовать файл геоданных"))
             .setItems(labels.toTypedArray()) { _, which ->
                 if (which == 0) {
                     // files stay on disk: switching geo data off and on again takes the same
@@ -646,7 +648,7 @@ class SectionActivity : AppCompatActivity() {
                         store.geoSource = source.key
                         store.configDirty = true
                         render()
-                        toast("используются сохранённые геофайлы")
+                        toast(tr("используются сохранённые геофайлы"))
                     } else {
                         downloadGeo(source)
                     }
@@ -657,7 +659,7 @@ class SectionActivity : AppCompatActivity() {
 
     /** Fetch the pair for the chosen source right away, with a progress bar while it runs. */
     private fun downloadGeo(source: Geo.Source) {
-        val state = Ui.line(this, "начинаю…")
+        val state = Ui.line(this, tr("начинаю…"))
         val bar = android.widget.ProgressBar(
             this, null, android.R.attr.progressBarStyleHorizontal,
         ).apply {
@@ -677,18 +679,18 @@ class SectionActivity : AppCompatActivity() {
         val dialog = AlertDialog.Builder(this)
             .setTitle(source.title)
             .setView(body)
-            .setNegativeButton("Отмена") { _, _ -> cancelled = true }
+            .setNegativeButton(tr("Отмена")) { _, _ -> cancelled = true }
             .setCancelable(false)
             .create()
         dialog.show()
-        ProxyService.State.log("геоданные: скачиваю ${source.title}")
+        ProxyService.State.log(tr("геоданные: скачиваю {}", source.title))
         Thread {
             val started = System.currentTimeMillis()
             val result = runCatching {
                 var shown = 0L
                 var shownName = ""
                 Geo.install(Geo.dir(filesDir), source) { name, read, total ->
-                    if (cancelled) throw java.util.concurrent.CancellationException("отменено")
+                    if (cancelled) throw java.util.concurrent.CancellationException(tr("отменено"))
                     val now = System.currentTimeMillis()
                     // Progress at most once per second, and the bar starts over for the second
                     // file: the first one finished at 100%, the second is a new download.
@@ -700,10 +702,10 @@ class SectionActivity : AppCompatActivity() {
                         if (total > 0) {
                             bar.isIndeterminate = false
                             bar.progress = ((read * 1000) / total).toInt()
-                            state.text = "$name: ${read / 1024} из ${total / 1024} КБ"
+                            state.text = tr("{}: {} из {} КБ", name, read / 1024, total / 1024)
                         } else {
                             bar.isIndeterminate = true
-                            state.text = "$name: ${read / 1024} КБ"
+                            state.text = tr("{}: {} КБ", name, read / 1024)
                         }
                     }
                 }
@@ -714,7 +716,7 @@ class SectionActivity : AppCompatActivity() {
                 result.onSuccess { changed ->
                     if (store.geoSource.isNotBlank() && store.geoSource != source.key) {
                         // the person picked another source while this download was running
-                        ProxyService.State.log("геоданные: ${source.title} скачан, но выбран уже другой источник")
+                        ProxyService.State.log(tr("геоданные: {} скачан, но выбран уже другой источник", source.title))
                         return@onSuccess
                     }
                     store.geoSource = source.key
@@ -722,19 +724,19 @@ class SectionActivity : AppCompatActivity() {
                     store.geoCheckedAt = System.currentTimeMillis()
                     store.configDirty = true
                     ProxyService.State.log(
-                        "геоданные: ${source.title} — " +
-                            (if (changed) "скачано" else "без изменений") +
-                            ", ${System.currentTimeMillis() - started} мс",
+                        tr("геоданные: {} — ", source.title) +
+                            (if (changed) tr("скачано") else tr("без изменений")) +
+                            tr(", {} мс", System.currentTimeMillis() - started),
                     )
                     render()
-                    toast(if (changed) "геофайлы скачаны" else "геофайлы уже актуальны")
+                    toast(if (changed) tr("геофайлы скачаны") else tr("геофайлы уже актуальны"))
                 }.onFailure {
                     if (it is java.util.concurrent.CancellationException) {
-                        ProxyService.State.log("геоданные: скачивание отменено")
+                        ProxyService.State.log(tr("геоданные: скачивание отменено"))
                         return@onFailure
                     }
-                    ProxyService.State.log("геоданные: не скачалось — ${it.message}")
-                    toast("не скачалось: ${it.message}")
+                    ProxyService.State.log(tr("геоданные: не скачалось — {}", it.message))
+                    toast(tr("не скачалось: {}", it.message))
                 }
             }
         }.apply { isDaemon = true }.start()
@@ -756,17 +758,17 @@ class SectionActivity : AppCompatActivity() {
             androidx.core.content.FileProvider.getUriForFile(this, "$packageName.updates", file)
         }.getOrNull()
         if (uri == null) {
-            toast("не удалось подготовить файл маршрутов")
+            toast(tr("не удалось подготовить файл маршрутов"))
             return
         }
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "application/yaml"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "byecensor: маршруты")
+            putExtra(Intent.EXTRA_SUBJECT, tr("byecensor: маршруты"))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        runCatching { startActivity(Intent.createChooser(send, "Отправить маршруты")) }
-            .onFailure { toast("некуда отправить файл") }
+        runCatching { startActivity(Intent.createChooser(send, tr("Отправить маршруты"))) }
+            .onFailure { toast(tr("некуда отправить файл")) }
     }
 
     /**
@@ -784,8 +786,8 @@ class SectionActivity : AppCompatActivity() {
                 "text/*", "application/yaml", "application/x-yaml", "application/octet-stream",
             ))
         }
-        runCatching { startActivityForResult(Intent.createChooser(pick, "Файл маршрутов"), REQUEST_ROUTING) }
-            .onFailure { toast("не удалось открыть выбор файла") }
+        runCatching { startActivityForResult(Intent.createChooser(pick, tr("Файл маршрутов")), REQUEST_ROUTING) }
+            .onFailure { toast(tr("не удалось открыть выбор файла")) }
     }
 
     /** The same import from the clipboard: the way that works when no file browser is reachable. */
@@ -793,7 +795,7 @@ class SectionActivity : AppCompatActivity() {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val text = clipboard.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
         if (text.isBlank()) {
-            toast("в буфере пусто")
+            toast(tr("в буфере пусто"))
             return
         }
         confirmRouting(text)
@@ -814,7 +816,7 @@ class SectionActivity : AppCompatActivity() {
             }
         }.getOrNull()
         if (text.isNullOrBlank()) {
-            toast("файл пустой или не читается")
+            toast(tr("файл пустой или не читается"))
             return
         }
         confirmRouting(text)
@@ -824,32 +826,32 @@ class SectionActivity : AppCompatActivity() {
     private fun confirmRouting(text: String) {
         val lists = Routing.parse(text)
         if (lists.isEmpty) {
-            toast("в тексте нет ни direct, ни vpn — ничего не меняю")
+            toast(tr("в тексте нет ни direct, ни vpn — ничего не меняю"))
             return
         }
         val rejected = Routing.rejected(lists.direct + lists.vpn)
         val cleared = buildList {
-            if (lists.direct.isEmpty()) add("список «Напрямую»")
-            if (lists.vpn.isEmpty()) add("список «Через прокси»")
+            if (lists.direct.isEmpty()) add(tr("список «Напрямую»"))
+            if (lists.vpn.isEmpty()) add(tr("список «Через прокси»"))
         }
         val message = buildString {
-            append("Напрямую: ").append(lists.direct.size).append('\n')
-            append("Через прокси: ").append(lists.vpn.size).append("\n\n")
-            append("Текущие списки будут заменены")
-            if (cleared.isNotEmpty()) append(", а ").append(cleared.joinToString(" и ")).append(" — очищен")
+            append(tr("Напрямую: ")).append(lists.direct.size).append('\n')
+            append(tr("Через прокси: ")).append(lists.vpn.size).append("\n\n")
+            append(tr("Текущие списки будут заменены"))
+            if (cleared.isNotEmpty()) append(tr(", а ")).append(cleared.joinToString(tr(" и "))).append(tr(" — очищен"))
             if (rejected.isNotEmpty()) {
-                append("\n\nПропущено как некорректные: ").append(rejected.joinToString(", "))
+                append(tr("\n\nПропущено как некорректные: ")).append(rejected.joinToString(", "))
             }
         }
         AlertDialog.Builder(this)
-            .setTitle("Импортировать маршруты?")
+            .setTitle(tr("Импортировать маршруты?"))
             .setMessage(message)
             .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton("Импортировать") { _, _ ->
+            .setPositiveButton(tr("Импортировать")) { _, _ ->
                 store.directDomains = lists.direct
                 store.proxyDomains = lists.vpn
                 store.configDirty = true
-                toast("маршруты импортированы")
+                toast(tr("маршруты импортированы"))
                 render()
             }
             .show()
@@ -878,7 +880,7 @@ class SectionActivity : AppCompatActivity() {
         root.addView(Ui.line(this, hint).apply { setPadding(dp(20), 0, dp(20), dp(10)) })
 
         if (values.isEmpty()) {
-            root.addView(Ui.line(this, "пока пусто").apply { setPadding(dp(20), 0, dp(20), dp(8)) })
+            root.addView(Ui.line(this, tr("пока пусто")).apply { setPadding(dp(20), 0, dp(20), dp(8)) })
         }
         val plates = FlowLayout(this).apply {
             setPadding(dp(16), 0, dp(16), 0)
@@ -914,7 +916,7 @@ class SectionActivity : AppCompatActivity() {
             setPadding(dp(16), dp(8), dp(16), dp(0))
         }
         val input = EditText(this).apply {
-            setHint("домен, например ru")
+            setHint(tr("домен, например ru"))
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#6f6f6f"))
             inputType = InputType.TYPE_CLASS_TEXT
@@ -922,10 +924,10 @@ class SectionActivity : AppCompatActivity() {
         }
         adder.addView(input)
         root.addView(adder)
-        root.addView(Ui.button(this, "Добавить в «$title»") {
+        root.addView(Ui.button(this, tr("Добавить в «{}»", title)) {
             val value = input.text.toString().trim()
             if (value.isBlank()) {
-                toast("введите домен")
+                toast(tr("введите домен"))
             } else {
                 onAdd(value)
                 render()
@@ -935,12 +937,12 @@ class SectionActivity : AppCompatActivity() {
 
     private fun subscription() {
         header(title())
-        root.addView(valueRow("Адрес подписки", store.subscription.ifBlank { "не задана" }) { value ->
+        root.addView(valueRow(tr("Адрес подписки"), store.subscription.ifBlank { tr("не задана") }) { value ->
             store.subscription = value
             saved()
         })
-        root.addView(Ui.button(this, "Проверить подписку") { checkSubscription() })
-        root.addView(Ui.button(this, "Загрузить серверы") { loadSubscription() })
+        root.addView(Ui.button(this, tr("Проверить подписку")) { checkSubscription() })
+        root.addView(Ui.button(this, tr("Загрузить серверы")) { loadSubscription() })
     }
 
     private fun servers() {
@@ -948,7 +950,7 @@ class SectionActivity : AppCompatActivity() {
         header(title(), R.drawable.ic_plus) { addServers() }
         val servers = store.servers
         if (servers.isEmpty()) {
-            root.addView(Ui.line(this, "пусто: нажмите + на главном экране и вставьте ссылку").apply {
+            root.addView(Ui.line(this, tr("пусто: нажмите + на главном экране и вставьте ссылку")).apply {
                 setPadding(dp(28), dp(10), dp(28), 0)
             })
             return
@@ -961,10 +963,10 @@ class SectionActivity : AppCompatActivity() {
             card.setOnClickListener { actions(server) }
             card.setOnLongClickListener {
                 androidx.appcompat.app.AlertDialog.Builder(this@SectionActivity)
-                    .setTitle("Удалить конфигурацию?")
-                    .setMessage("Вы уверены, что хотите удалить «${server.title()}»?")
+                    .setTitle(tr("Удалить конфигурацию?"))
+                    .setMessage(tr("Вы уверены, что хотите удалить «{}»?", server.title()))
                     .setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton("Удалить") { _, _ ->
+                    .setPositiveButton(tr("Удалить")) { _, _ ->
                         store.forget(server)
                         render()
                     }
@@ -973,7 +975,7 @@ class SectionActivity : AppCompatActivity() {
             }
             root.addView(card)
         }
-        root.addView(Ui.line(this, "нажатие — действия, долгое — забыть").apply {
+        root.addView(Ui.line(this, tr("нажатие — действия, долгое — забыть")).apply {
             setPadding(dp(28), dp(10), dp(28), 0)
         })
     }
@@ -988,7 +990,7 @@ class SectionActivity : AppCompatActivity() {
         header(title(), R.drawable.ic_plus) { pickApps() }
         val apps = store.launchApps
         if (apps.isEmpty()) {
-            root.addView(Ui.line(this, "пусто: нажмите + и выберите приложения").apply {
+            root.addView(Ui.line(this, tr("пусто: нажмите + и выберите приложения")).apply {
                 setPadding(dp(28), dp(10), dp(28), 0)
             })
         } else {
@@ -999,10 +1001,10 @@ class SectionActivity : AppCompatActivity() {
                 card.addView(Ui.line(this, pkg))
                 card.setOnClickListener {
                     AlertDialog.Builder(this@SectionActivity)
-                        .setTitle("Убрать из автозапуска?")
-                        .setMessage("«$name» больше не будет открываться вместе с прокси")
+                        .setTitle(tr("Убрать из автозапуска?"))
+                        .setMessage(tr("«{}» больше не будет открываться вместе с прокси", name))
                         .setNegativeButton(android.R.string.cancel, null)
-                        .setPositiveButton("Убрать") { _, _ ->
+                        .setPositiveButton(tr("Убрать")) { _, _ ->
                             store.launchApps = Autostart.remove(store.launchApps, pkg)
                             render()
                         }
@@ -1010,15 +1012,15 @@ class SectionActivity : AppCompatActivity() {
                 }
                 root.addView(card)
             }
-            root.addView(Ui.line(this, "нажатие — убрать; порядок в списке — порядок запуска").apply {
+            root.addView(Ui.line(this, tr("нажатие — убрать; порядок в списке — порядок запуска")).apply {
                 setPadding(dp(28), dp(10), dp(28), 0)
             })
         }
-        root.addView(intervalRow("Пауза после запуска прокси, с", store.launchFirstDelay) { value ->
+        root.addView(intervalRow(tr("Пауза после запуска прокси, с"), store.launchFirstDelay) { value ->
             store.launchFirstDelay = value
             saved()
         })
-        root.addView(intervalRow("Пауза между приложениями, с", store.launchBetweenDelay) { value ->
+        root.addView(intervalRow(tr("Пауза между приложениями, с"), store.launchBetweenDelay) { value ->
             store.launchBetweenDelay = value
             saved()
         })
@@ -1026,16 +1028,16 @@ class SectionActivity : AppCompatActivity() {
         // screen says it before the list is used rather than after a launch that did nothing.
         if (!Launcher.overlayAllowed(this)) {
             val card = Ui.card(this)
-            card.addView(Ui.title(this, "Сначала разрешите ограниченные настройки"))
+            card.addView(Ui.title(this, tr("Сначала разрешите ограниченные настройки")))
             card.addView(Ui.line(this,
-                "Android не открывает чужие приложения из фона — открывает только с разрешением " +
-                    "«Поверх других приложений». Но приложению не из магазина система его пока " +
-                    "не даёт: на странице приложения откройте меню ⋮ справа сверху и выберите " +
-                    "«Разрешить ограниченные настройки». Потом вернитесь сюда"))
-            card.addView(Ui.button(this, "Открыть страницу приложения") {
+                tr("Android не открывает чужие приложения из фона — открывает только с разрешением ") +
+                    tr("«Поверх других приложений». Но приложению не из магазина система его пока ") +
+                    tr("не даёт: на странице приложения откройте меню ⋮ справа сверху и выберите ") +
+                    tr("«Разрешить ограниченные настройки». Потом вернитесь сюда")))
+            card.addView(Ui.button(this, tr("Открыть страницу приложения")) {
                 runCatching { startActivity(Launcher.appSettings(this)) }
             })
-            card.addView(Ui.button(this, "Поверх других приложений") {
+            card.addView(Ui.button(this, tr("Поверх других приложений")) {
                 runCatching { startActivity(Launcher.overlaySettings(this)) }
             })
             root.addView(card)
@@ -1052,17 +1054,17 @@ class SectionActivity : AppCompatActivity() {
         val known = store.launchApps
         val available = Launcher.installed(this).filter { it.pkg !in known }
         if (available.isEmpty()) {
-            toast("все приложения уже в списке")
+            toast(tr("все приложения уже в списке"))
             return
         }
         val picked = BooleanArray(available.size)
         AlertDialog.Builder(this)
-            .setTitle("Приложения")
+            .setTitle(tr("Приложения"))
             .setMultiChoiceItems(available.map { it.label }.toTypedArray(), picked) { _, index, value ->
                 picked[index] = value
             }
             .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton("Добавить") { _, _ ->
+            .setPositiveButton(tr("Добавить")) { _, _ ->
                 val add = available.filterIndexed { index, _ -> picked[index] }.map { it.pkg }
                 if (add.isNotEmpty()) {
                     store.launchApps = Autostart.add(known, add)
@@ -1081,7 +1083,7 @@ class SectionActivity : AppCompatActivity() {
             edit(name, current.toString()) { raw ->
                 val value = Autostart.parse(raw)
                 if (value == null) {
-                    toast("нужно число секунд, например 2")
+                    toast(tr("нужно число секунд, например 2"))
                 } else {
                     save(value)
                 }
@@ -1100,39 +1102,39 @@ class SectionActivity : AppCompatActivity() {
     private fun actions(server: Server) {
         val active = store.selected()?.id == server.id
         val labels = buildList {
-            if (!active) add("Сделать активным")
-            add("Переименовать")
-            add("Изменить ссылку")
-            if (server.protocol == Server.MIERU) add("Скопировать ссылку mieru")
-            if (server.protocol == Server.NAIVE) add("Скопировать ссылку naive")
-            add("Забыть")
+            if (!active) add(tr("Сделать активным"))
+            add(tr("Переименовать"))
+            add(tr("Изменить ссылку"))
+            if (server.protocol == Server.MIERU) add(tr("Скопировать ссылку mieru"))
+            if (server.protocol == Server.NAIVE) add(tr("Скопировать ссылку naive"))
+            add(tr("Забыть"))
         }
         AlertDialog.Builder(this)
             .setTitle(server.title())
             .setItems(labels.toTypedArray()) { _, index ->
                 when (labels[index]) {
-                    "Сделать активным" -> {
+                    tr("Сделать активным") -> {
                         store.select(server)
                         render()
                     }
-                    "Переименовать" -> edit("Имя сервера", server.title()) { value ->
+                    tr("Переименовать") -> edit(tr("Имя сервера"), server.title()) { value ->
                         if (value.isBlank()) {
-                            toast("имя не может быть пустым")
+                            toast(tr("имя не может быть пустым"))
                         } else {
                             store.replace(server, server.renamed(value))
                             render()
                         }
                     }
-                    "Изменить ссылку" -> LinkEditor.show(this, store, server, onSaved = { render() })
-                    "Скопировать ссылку mieru" -> {
+                    tr("Изменить ссылку") -> LinkEditor.show(this, store, server, onSaved = { render() })
+                    tr("Скопировать ссылку mieru") -> {
                         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("mieru", server.mierusLink()))
-                        toast("ссылка скопирована")
+                        toast(tr("ссылка скопирована"))
                     }
-                    "Скопировать ссылку naive" -> {
+                    tr("Скопировать ссылку naive") -> {
                         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("naive", server.naiveLink()))
-                        toast("ссылка скопирована")
+                        toast(tr("ссылка скопирована"))
                     }
                     else -> forget(server)
                 }
@@ -1143,10 +1145,10 @@ class SectionActivity : AppCompatActivity() {
     /** Deleting a configuration is not undoable, so it asks first, with its name. */
     private fun forget(server: Server) {
         AlertDialog.Builder(this)
-            .setTitle("Удалить конфигурацию?")
-            .setMessage("Вы уверены, что хотите удалить «${server.title()}»?")
+            .setTitle(tr("Удалить конфигурацию?"))
+            .setMessage(tr("Вы уверены, что хотите удалить «{}»?", server.title()))
             .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton("Удалить") { _, _ ->
+            .setPositiveButton(tr("Удалить")) { _, _ ->
                 store.forget(server)
                 render()
             }
@@ -1161,7 +1163,7 @@ class SectionActivity : AppCompatActivity() {
      * classifier is [ru.uvw.byecensor.logic.Journal]; this only paints what it decided.
      */
     private fun coloured(lines: List<String>): CharSequence {
-        if (lines.isEmpty()) return "пока пусто"
+        if (lines.isEmpty()) return tr("пока пусто")
         val builder = android.text.SpannableStringBuilder()
         for (line in lines) {
             val start = builder.length
@@ -1199,8 +1201,8 @@ class SectionActivity : AppCompatActivity() {
             // thing on the clipboard, and from there it goes into a message instead of a photo
             setOnLongClickListener {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("журнал", this.text.toString()))
-                toast("журнал скопирован")
+                clipboard.setPrimaryClip(ClipData.newPlainText(tr("журнал"), this.text.toString()))
+                toast(tr("журнал скопирован"))
                 true
             }
         }
@@ -1225,13 +1227,13 @@ class SectionActivity : AppCompatActivity() {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val text = clipboard.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
         if (text.isBlank()) {
-            toast("в буфере пусто")
+            toast(tr("в буфере пусто"))
             return
         }
         val direct = ru.uvw.byecensor.logic.Server.parseAll(text)
         if (direct.isNotEmpty()) {
             val added = store.add(direct)
-            toast(if (added == 0) "такие ссылки уже есть" else "добавлено: $added")
+            toast(if (added == 0) tr("такие ссылки уже есть") else tr("добавлено: {}", added))
             render()
             return
         }
@@ -1239,29 +1241,29 @@ class SectionActivity : AppCompatActivity() {
         val imported = ru.uvw.byecensor.logic.Server.parseJson(text)
         if (imported.isNotEmpty()) {
             val added = store.add(imported)
-            toast(if (added == 0) "такой профиль уже есть" else "добавлено профилей: $added")
+            toast(if (added == 0) tr("такой профиль уже есть") else tr("добавлено профилей: {}", added))
             render()
             return
         }
         if (text.startsWith("http://") || text.startsWith("https://")) {
             store.subscription = text.trim()
-            toast("тяну подписку…")
+            toast(tr("тяну подписку…"))
             Thread {
                 runCatching { ru.uvw.byecensor.logic.Subscription.fetch(text.trim()) }
                     .onSuccess { servers ->
                         val added = store.add(servers)
                         runOnUiThread {
-                            toast(if (added == 0) "новых серверов нет" else "добавлено: $added")
+                            toast(if (added == 0) tr("новых серверов нет") else tr("добавлено: {}", added))
                             render()
                         }
                     }
                     .onFailure { error ->
-                        runOnUiThread { toast("подписка: ${error.message}") }
+                        runOnUiThread { toast(tr("подписка: {}", error.message)) }
                     }
             }.apply { isDaemon = true }.start()
             return
         }
-        toast("в буфере не ссылка и не профиль: нужна vless://…, naive+https://…, JSON mieru или адрес подписки")
+        toast(tr("в буфере не ссылка и не профиль: нужна vless://…, naive+https://…, JSON mieru или адрес подписки"))
     }
 
     /** A setting that is also a thing to copy: the row edits it, the square beside it copies. */
@@ -1279,7 +1281,7 @@ class SectionActivity : AppCompatActivity() {
         })
         line.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_copy)
-            contentDescription = "скопировать $name"
+            contentDescription = tr("скопировать {}", name)
             isClickable = true
             background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = dp(10).toFloat()
@@ -1289,7 +1291,7 @@ class SectionActivity : AppCompatActivity() {
             setOnClickListener {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText(name, current))
-                toast("скопировано: $name")
+                toast(tr("скопировано: {}", name))
             }
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
         })
@@ -1314,7 +1316,7 @@ class SectionActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle(name)
             .setView(input)
-            .setPositiveButton("Сохранить") { _, _ -> done(input.text.toString().trim()) }
+            .setPositiveButton(tr("Сохранить")) { _, _ -> done(input.text.toString().trim()) }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
@@ -1337,7 +1339,7 @@ class SectionActivity : AppCompatActivity() {
     private fun configureWhatsApp(button: TextView, chat: Int, media: Int) {
         button.isEnabled = false
         button.alpha = 0.6f
-        button.text = "перезапускаю ядро…"
+        button.text = tr("перезапускаю ядро…")
         // reload replaces the kernel in place; start is for a proxy that is not running at all —
         // reload on a stopped service builds a kernel without the front ports and watchers
         if (ProxyService.State.running) ProxyService.reload(this) else ProxyService.start(this)
@@ -1348,13 +1350,13 @@ class SectionActivity : AppCompatActivity() {
             while (System.currentTimeMillis() < deadline) {
                 val chatAnswer = Probe.whatsappPort(chat, expectOwnCertificate = true, timeoutMs = 1500)
                 if (!chatAnswer.ok) {
-                    complaint = "чат: ${chatAnswer.text}"
+                    complaint = tr("чат: {}", chatAnswer.text)
                     Thread.sleep(400)
                     continue
                 }
                 val mediaAnswer = Probe.whatsappPort(media, expectOwnCertificate = false, timeoutMs = 2000)
                 if (!mediaAnswer.ok) {
-                    complaint = "медиа: ${mediaAnswer.text}"
+                    complaint = tr("медиа: {}", mediaAnswer.text)
                     Thread.sleep(400)
                     continue
                 }
@@ -1364,9 +1366,9 @@ class SectionActivity : AppCompatActivity() {
             runOnUiThread {
                 button.isEnabled = true
                 button.alpha = 1f
-                button.text = "Настроить WhatsApp автоматически"
+                button.text = tr("Настроить WhatsApp автоматически")
                 if (!ready) {
-                    toast("прокси не поднялся — ${complaint ?: "двери не ответили за 25 секунд"}")
+                    toast(tr("прокси не поднялся — {}", complaint ?: "двери не ответили за 25 секунд"))
                     return@runOnUiThread
                 }
                 val link = "https://wa.me/proxy?host=127.0.0.1&chatPort=$chat" +
@@ -1378,7 +1380,7 @@ class SectionActivity : AppCompatActivity() {
                     // WhatsApp не установлен: пусть хотя бы останется, что вписать руками
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(ClipData.newPlainText("WhatsApp", "127.0.0.1, $chat, $media"))
-                    toast("WhatsApp не открылся — адрес и порты скопированы в буфер")
+                    toast(tr("WhatsApp не открылся — адрес и порты скопированы в буфер"))
                 }
             }
         }.apply { isDaemon = true }.start()
@@ -1399,7 +1401,7 @@ class SectionActivity : AppCompatActivity() {
         val password = store.password
         button.isEnabled = false
         button.alpha = 0.6f
-        button.text = "перезапускаю ядро…"
+        button.text = tr("перезапускаю ядро…")
         if (ProxyService.State.running) ProxyService.reload(this) else ProxyService.start(this)
         Thread {
             val deadline = System.currentTimeMillis() + 25_000
@@ -1417,9 +1419,9 @@ class SectionActivity : AppCompatActivity() {
             runOnUiThread {
                 button.isEnabled = true
                 button.alpha = 1f
-                button.text = "Настроить Telegram автоматически"
+                button.text = tr("Настроить Telegram автоматически")
                 if (!ready) {
-                    toast("прокси не поднялся — ${complaint ?: "SOCKS не ответил за 25 секунд"}")
+                    toast(tr("прокси не поднялся — {}", complaint ?: "SOCKS не ответил за 25 секунд"))
                     return@runOnUiThread
                 }
                 val link = "https://t.me/socks?server=127.0.0.1&port=$port" +
@@ -1433,7 +1435,7 @@ class SectionActivity : AppCompatActivity() {
                     clipboard.setPrimaryClip(
                         ClipData.newPlainText("Telegram", "127.0.0.1, $port, $user, $password"),
                     )
-                    toast("Telegram не открылся — адрес, порт, логин и пароль скопированы в буфер")
+                    toast(tr("Telegram не открылся — адрес, порт, логин и пароль скопированы в буфер"))
                 }
             }
         }.apply { isDaemon = true }.start()
@@ -1446,10 +1448,10 @@ class SectionActivity : AppCompatActivity() {
     private fun checkSubscription() {
         val url = store.subscription
         if (url.isBlank()) {
-            toast("сначала задайте адрес подписки")
+            toast(tr("сначала задайте адрес подписки"))
             return
         }
-        toast("проверяю подписку…")
+        toast(tr("проверяю подписку…"))
         Thread {
             val result = Probe.subscription(url)
             runOnUiThread { toast(result.text) }
@@ -1459,17 +1461,17 @@ class SectionActivity : AppCompatActivity() {
     private fun loadSubscription() {
         val url = store.subscription
         if (url.isBlank()) {
-            toast("сначала задайте адрес подписки")
+            toast(tr("сначала задайте адрес подписки"))
             return
         }
-        toast("тяну подписку…")
+        toast(tr("тяну подписку…"))
         Thread {
             val answer = runCatching { ru.uvw.byecensor.logic.Subscription.fetch(url) }
             runOnUiThread {
                 answer.onSuccess { servers ->
                     val added = store.add(servers)
-                    toast(if (added == 0) "новых серверов нет" else "добавлено: $added")
-                }.onFailure { toast("подписка: ${it.message}") }
+                    toast(if (added == 0) tr("новых серверов нет") else tr("добавлено: {}", added))
+                }.onFailure { toast(tr("подписка: {}", it.message)) }
             }
         }.apply { isDaemon = true }.start()
     }

@@ -327,6 +327,11 @@ class Store(context: Context) {
             .apply()
     }
 
+    /** Interface language: "" (system), "ru", "en" or "zh". */
+    var language: String
+        get() = prefs.getString("language", "").orEmpty()
+        set(value) = prefs.edit().putString("language", value.trim()).apply()
+
     /** Start the proxy when the phone boots. Off by default: a proxy that comes up by itself is a surprise. */
     var autostart: Boolean
         get() = prefs.getBoolean("autostart", false)

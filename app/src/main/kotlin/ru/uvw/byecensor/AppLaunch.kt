@@ -1,5 +1,7 @@
 package ru.uvw.byecensor
 
+import ru.uvw.byecensor.logic.tr
+
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -89,7 +91,7 @@ object AppLaunch {
         val apps = store.launchApps
         if (apps.isEmpty()) return
         val delays = Autostart.delays(apps.size, store.launchFirstDelay, store.launchBetweenDelay)
-        ProxyService.State.event("автозапуск приложений: ${apps.size} шт.")
+        ProxyService.State.event(tr("автозапуск приложений: {} шт.", apps.size))
         Thread {
             var failed = 0
             apps.forEachIndexed { index, pkg ->
@@ -98,10 +100,10 @@ object AppLaunch {
                 runCatching { Thread.sleep(delays[index]) }
                 val name = Launcher.label(app, pkg) ?: pkg
                 if (Launcher.start(app, pkg)) {
-                    ProxyService.State.event("автозапуск: $name")
+                    ProxyService.State.event(tr("автозапуск: {}", name))
                 } else {
                     failed++
-                    ProxyService.State.log("автозапуск: $name не открылся")
+                    ProxyService.State.log(tr("автозапуск: {} не открылся", name))
                 }
             }
             // one notification for the whole batch: five failed launches are one problem, not five
@@ -118,13 +120,13 @@ object AppLaunch {
     private fun notifyBlocked(context: Context, failed: Int) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         manager.createNotificationChannel(NotificationChannel(
-            "launch", "Автозапуск приложений", NotificationManager.IMPORTANCE_DEFAULT,
+            "launch", tr("Автозапуск приложений"), NotificationManager.IMPORTANCE_DEFAULT,
         ))
         val allowed = Launcher.overlayAllowed(context)
         val text = if (allowed) {
-            "Android не открыл $failed прил. из фона"
+            tr("Android не открыл {} прил. из фона", failed)
         } else {
-            "Разрешите «Поверх других приложений» — без него Android не пускает приложения из фона"
+            tr("Разрешите «Поверх других приложений» — без него Android не пускает приложения из фона")
         }
         val tap = PendingIntent.getActivity(
             context, 3,
@@ -132,7 +134,7 @@ object AppLaunch {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification = android.app.Notification.Builder(context, "launch")
-            .setContentTitle("Автозапуск приложений не сработал")
+            .setContentTitle(tr("Автозапуск приложений не сработал"))
             .setContentText(text)
             .setStyle(android.app.Notification.BigTextStyle().bigText(text))
             .setSmallIcon(android.R.drawable.stat_notify_sync)

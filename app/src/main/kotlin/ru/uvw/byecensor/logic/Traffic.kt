@@ -76,8 +76,8 @@ object Traffic {
 
     /** Bytes as a person reads them: a number a screen has room for and a unit that says the scale. */
     fun format(bytes: Long): String {
-        if (bytes < 1024) return "$bytes Б"
-        val units = listOf("КБ", "МБ", "ГБ", "ТБ")
+        if (bytes < 1024) return tr("{} Б", bytes)
+        val units = listOf(tr("КБ"), tr("МБ"), tr("ГБ"), tr("ТБ"))
         var value = bytes.toDouble() / 1024
         var unit = 0
         while (value >= 1024 && unit < units.size - 1) {

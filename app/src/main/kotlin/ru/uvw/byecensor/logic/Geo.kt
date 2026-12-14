@@ -28,7 +28,7 @@ object Geo {
         ),
         Source(
             "runetfreedom",
-            "runetfreedom (Россия)",
+            tr("runetfreedom (Россия)"),
             "https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/",
         ),
         Source(
@@ -244,8 +244,8 @@ object Geo {
         val geosite = get(source.base + "geosite.dat", timeoutMs) { read, total ->
             onProgress("geosite.dat", read, total)
         }
-        require(codes(geoip).isNotEmpty()) { "geoip.dat с ${source.title} не похож на geoip.dat" }
-        require(codes(geosite).isNotEmpty()) { "geosite.dat с ${source.title} не похож на geosite.dat" }
+        require(codes(geoip).isNotEmpty()) { tr("geoip.dat с {} не похож на geoip.dat", source.title) }
+        require(codes(geosite).isNotEmpty()) { tr("geosite.dat с {} не похож на geosite.dat", source.title) }
         return Files(geoip, geosite)
     }
 
@@ -276,7 +276,7 @@ object Geo {
      * intact rather than half of one version and half of another.
      */
     fun installFiles(dir: File, geoip: ByteArray, geosite: ByteArray): Boolean {
-        if (geoip.isEmpty() || geosite.isEmpty()) throw IOException("пустой геофайл")
+        if (geoip.isEmpty() || geosite.isEmpty()) throw IOException(tr("пустой геофайл"))
         val changed = !same(dir, "geoip.dat", geoip) || !same(dir, "geosite.dat", geosite)
         if (!changed) return false
         dir.mkdirs()
@@ -289,7 +289,7 @@ object Geo {
             if (!tmpIp.renameTo(File(dir, "geoip.dat")) ||
                 !tmpSite.renameTo(File(dir, "geosite.dat"))
             ) {
-                throw IOException("не удалось заменить геофайлы")
+                throw IOException(tr("не удалось заменить геофайлы"))
             }
             return true
         } finally {
@@ -349,7 +349,7 @@ object Geo {
                     val n = input.read(buffer)
                     if (n < 0) break
                     read += n
-                    if (read > MAX_FILE) throw IOException("файл слишком большой: $url")
+                    if (read > MAX_FILE) throw IOException(tr("файл слишком большой: {}", url))
                     out.write(buffer, 0, n)
                     onProgress(read, total)
                 }

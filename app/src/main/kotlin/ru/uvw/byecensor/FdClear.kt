@@ -1,5 +1,7 @@
 package ru.uvw.byecensor
 
+import ru.uvw.byecensor.logic.tr
+
 import android.system.Os
 import java.io.File
 
@@ -42,7 +44,7 @@ object FdClear {
         val pid = runCatching { spawnNative(path, argv, env, tunFd, log.absolutePath) }
             .getOrElse {
                 broken = true
-                ProxyService.State.log("нет libfdpass.so: ядро не запустить (${it.message})")
+                ProxyService.State.log(tr("нет libfdpass.so: ядро не запустить ({})", it.message))
                 return null
             }
         return if (pid > 0) Spawned(pid, log) else null
@@ -99,7 +101,7 @@ object FdClear {
             true
         }.getOrElse {
             broken = true
-            ProxyService.State.log("libfdpass.so не загрузилась: ${it.message}")
+            ProxyService.State.log(tr("libfdpass.so не загрузилась: {}", it.message))
             false
         }
     }

@@ -187,8 +187,8 @@ object Routing {
             // everything after them
             if (line.endsWith(":") || (line.startsWith("[") && line.endsWith("]"))) {
                 when (header) {
-                    "direct", "напрямую", "directly" -> current = direct
-                    "vpn", "proxy", "через прокси", "through" -> current = vpn
+                    "direct", tr("напрямую"), "directly" -> current = direct
+                    "vpn", "proxy", tr("через прокси"), "through" -> current = vpn
                     else -> current?.add(line.removeSuffix(":"))
                 }
                 continue
@@ -203,10 +203,10 @@ object Routing {
     /** The file: a header that explains the format, then the two lists. */
     fun format(direct: List<String>, vpn: List<String>): String {
         val builder = StringBuilder()
-        builder.appendLine("# Маршруты Bye, Censor!")
-        builder.appendLine("# Домены и IP-адреса можно писать вперемешку, подсети тоже: 10.0.0.0/8")
-        builder.appendLine("# geoip:ru и geosite:ru — категории из файла геоданных (включается в настройках)")
-        builder.appendLine("# «vpn» важнее «direct»: что попало в оба списка, пойдёт через сервер")
+        builder.appendLine(tr("# Маршруты Bye, Censor!"))
+        builder.appendLine(tr("# Домены и IP-адреса можно писать вперемешку, подсети тоже: 10.0.0.0/8"))
+        builder.appendLine(tr("# geoip:ru и geosite:ru — категории из файла геоданных (включается в настройках)"))
+        builder.appendLine(tr("# «vpn» важнее «direct»: что попало в оба списка, пойдёт через сервер"))
         builder.appendLine()
         builder.appendLine("direct:")
         for (value in direct.map { it.trim() }.filter { it.isNotBlank() }) {

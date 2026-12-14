@@ -1,5 +1,7 @@
 package ru.uvw.byecensor
 
+import ru.uvw.byecensor.logic.tr
+
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -8,6 +10,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import ru.uvw.byecensor.logic.I18n
 import ru.uvw.byecensor.logic.Updater
 import ru.uvw.byecensor.store.Store
 
@@ -45,7 +48,7 @@ class SettingsActivity : AppCompatActivity() {
                 setPadding(0, 0, dp(14), 0)
             })
             addView(TextView(this@SettingsActivity).apply {
-                text = "Настройки"
+                text = tr("Настройки")
                 textSize = 20f
                 setTextColor(Color.WHITE)
             })
@@ -53,52 +56,53 @@ class SettingsActivity : AppCompatActivity() {
 
         // the switch that a person looks for first, kept on the menu itself
         val autostart = Ui.card(this)
-        autostart.addView(Ui.title(this, "Соединяться при старте"))
+        autostart.addView(Ui.title(this, tr("Соединяться при старте")))
         val state = TextView(this).apply {
-            text = if (store.autostart) "включено" else "выключено"
+            text = if (store.autostart) tr("включено") else tr("выключено")
             textSize = 15f
             setTextColor(if (store.autostart) Color.parseColor("#7bd88f") else Color.parseColor("#e0574f"))
             setPadding(0, dp(4), 0, 0)
         }
         autostart.addView(state)
         autostart.addView(Ui.line(this,
-            "Прокси поднимется после загрузки телефона и после обновления приложения. " +
-                "Если Android откажет — придёт уведомление с кнопкой"))
+            tr("Прокси поднимется после загрузки телефона и после обновления приложения. ") +
+                tr("Если Android откажет — придёт уведомление с кнопкой")))
         autostart.setOnClickListener {
             store.autostart = !store.autostart
-            state.text = if (store.autostart) "включено" else "выключено"
+            state.text = if (store.autostart) tr("включено") else tr("выключено")
             state.setTextColor(
                 if (store.autostart) Color.parseColor("#7bd88f") else Color.parseColor("#e0574f"),
             )
         }
         root.addView(autostart)
 
-        root.addView(section("Автоматическое обновление программы", updateSummary(), "update"))
-        root.addView(section("Параметры подключения", "${store.port} · ${store.user}", "params"))
+        languageSection(root)
+        root.addView(section(tr("Автоматическое обновление программы"), updateSummary(), "update"))
+        root.addView(section(tr("Параметры подключения"), "${store.port} · ${store.user}", "params"))
         val direct = store.directDomains.size
         val through = store.proxyDomains.size
         root.addView(section(
-            "Маршрутизация",
-            "${direct} напрямую · ${through} через прокси",
+            tr("Маршрутизация"),
+            tr("{} напрямую · {} через прокси", direct, through),
             "routing",
         ))
-        root.addView(section("Подписка", store.subscription.ifBlank { "не задана" }, "subscription"))
-        root.addView(section("Автозапуск приложений", launchSummary(), "launch"))
+        root.addView(section(tr("Подписка"), store.subscription.ifBlank { tr("не задана") }, "subscription"))
+        root.addView(section(tr("Автозапуск приложений"), launchSummary(), "launch"))
         shownServers = store.servers.size
-        root.addView(section("Серверы", if (shownServers == 0) "пусто" else "$shownServers шт.", "servers"))
-        root.addView(section("Журнал ядра", "строки, которые сказал ядро", "log"))
+        root.addView(section(tr("Серверы"), if (shownServers == 0) tr("пусто") else tr("{} шт.", shownServers), "servers"))
+        root.addView(section(tr("Журнал ядра"), tr("строки, которые сказал ядро"), "log"))
 
         // The last row is the way out. The service is a thing that keeps running with no window in
         // front of it, and until now the only doors out were the tile and the system's own app
         // screen — which is where people went looking for "stop" and found "force stop" instead.
         val exit = Ui.card(this)
         exit.addView(TextView(this).apply {
-            text = "Остановить и выйти"
+            text = tr("Остановить и выйти")
             textSize = 18f
             setTextColor(Color.parseColor("#e0574f"))
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
-        exit.addView(Ui.line(this, "служба остановится, прокси выключится, приложение закроется"))
+        exit.addView(Ui.line(this, tr("служба остановится, прокси выключится, приложение закроется")))
         exit.isClickable = true
         exit.setOnClickListener { stopAndExit() }
         root.addView(exit)
@@ -131,26 +135,52 @@ class SettingsActivity : AppCompatActivity() {
         if (shownServers >= 0 && now != shownServers) recreate()
     }
 
+    /** Язык интерфейса: системный, русский, английский или китайский. */
+    private fun languageSection(root: LinearLayout) {
+        val labels = listOf(tr("Системный"), "Русский", "English", "中文")
+        val codes = listOf("", "ru", "en", "zh")
+        val current = codes.indexOf(store.language).let { if (it < 0) 0 else it }
+        val card = Ui.card(this)
+        card.addView(Ui.title(this, tr("Язык интерфейса")))
+        card.addView(Ui.line(this, labels[current]))
+        card.isClickable = true
+        card.setOnClickListener {
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(tr("Язык интерфейса"))
+                .setItems(labels.toTypedArray()) { _, which ->
+                    store.language = codes[which]
+                    I18n.apply(codes[which])
+                    startActivity(
+                        Intent(this, MainActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                    )
+                    finish()
+                }
+                .show()
+        }
+        root.addView(card)
+    }
+
     /** Что показать в меню про обновления: расписание, и не ждёт ли установки скачанное. */
     private fun updateSummary(): String {
         val interval = Updater.Interval.of(store.updateInterval)
         val pending = store.pendingUpdateVersion
         return when {
-            pending != null -> "скачано $pending · ждёт установки"
-            interval == Updater.Interval.NEVER -> "проверка выключена"
-            else -> "проверять ${interval.label}"
+            pending != null -> tr("скачано {} · ждёт установки", pending)
+            interval == Updater.Interval.NEVER -> tr("проверка выключена")
+            else -> tr("проверять {}", interval.label)
         }
     }
 
     /** Что показать в меню про автозапуск приложений: сколько их и с какими паузами. */
     private fun launchSummary(): String {
         val apps = store.launchApps.size
-        if (apps == 0) return "выключен"
-        return "$apps шт. · ${store.launchFirstDelay} с, затем ${store.launchBetweenDelay} с"
+        if (apps == 0) return tr("выключен")
+        return tr("{} шт. · {} с, затем {} с", apps, store.launchFirstDelay, store.launchBetweenDelay)
     }
 
     private fun section(title: String, value: String, key: String) =
-        Ui.row(this, title, value, "нажмите, чтобы открыть") {
+        Ui.row(this, title, value, tr("нажмите, чтобы открыть")) {
             startActivity(Intent(this, SectionActivity::class.java).putExtra("section", key))
         }
 

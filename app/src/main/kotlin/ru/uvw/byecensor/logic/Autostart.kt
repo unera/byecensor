@@ -58,5 +58,5 @@ object Autostart {
     }
 
     /** "2 с" — the way a row shows it. */
-    fun label(value: Int): String = "${seconds(value)} с"
+    fun label(value: Int): String = tr("{} с", seconds(value))
 }

@@ -1,5 +1,7 @@
 package ru.uvw.byecensor
 
+import ru.uvw.byecensor.logic.tr
+
 import android.content.Context
 import ru.uvw.byecensor.store.Store
 import java.io.BufferedReader
@@ -58,7 +60,7 @@ object JournalServer {
             } ?: return@repeat
             server = socket
             boundPort = port
-            ProxyService.State.log("журнал доступен на 127.0.0.1:$port?token=…")
+            ProxyService.State.log(tr("журнал доступен на 127.0.0.1:{}?token=…", port))
             thread = Thread {
                 while (!socket.isClosed) {
                     val client = runCatching { socket.accept() }.getOrNull() ?: break
@@ -69,7 +71,7 @@ object JournalServer {
             return
         }
         boundPort = 0
-        ProxyService.State.log("ошибка: локальный журнал не слушает порт $port (${lastError?.message})")
+        ProxyService.State.log(tr("ошибка: локальный журнал не слушает порт {} ({})", port, lastError?.message))
     }
 
     fun stop() {
@@ -101,7 +103,7 @@ object JournalServer {
                 (if (appOnly) ProxyService.State.own else ProxyService.State.lines)
                     .joinToString("\n")
             } else {
-                "Bye, Censor!: GET /journal?token=<токен из настроек → журнал>\n"
+                tr("Bye, Censor!: GET /journal?token=<токен из настроек → журнал>\n")
             }
             val head = buildString {
                 append(if (allowed) "HTTP/1.1 200 OK\r\n" else "HTTP/1.1 403 Forbidden\r\n")

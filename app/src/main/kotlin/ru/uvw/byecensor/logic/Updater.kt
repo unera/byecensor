@@ -28,10 +28,10 @@ object Updater {
 
     /** How often to look, in hours. Zero means never. */
     enum class Interval(val key: String, val label: String, val hours: Long) {
-        NEVER("never", "никогда", 0),
-        HOURLY("hourly", "ежечасно", 1),
-        DAILY("daily", "ежедневно", 24),
-        WEEKLY("weekly", "еженедельно", 24 * 7),
+        NEVER("never", tr("никогда"), 0),
+        HOURLY("hourly", tr("ежечасно"), 1),
+        DAILY("daily", tr("ежедневно"), 24),
+        WEEKLY("weekly", tr("еженедельно"), 24 * 7),
         ;
 
         companion object {
@@ -59,8 +59,8 @@ object Updater {
         val body = getText(API, timeoutMs)
         val json = JSONObject(body)
         val version = json.optString("tag_name").trim().removePrefix("v").removePrefix("V")
-        require(version.isNotBlank()) { "в ответе GitHub нет номера версии" }
-        val assets = json.optJSONArray("assets") ?: throw IOException("у релиза нет файлов")
+        require(version.isNotBlank()) { tr("в ответе GitHub нет номера версии") }
+        val assets = json.optJSONArray("assets") ?: throw IOException(tr("у релиза нет файлов"))
         var url = ""
         for (index in 0 until assets.length()) {
             val asset = assets.optJSONObject(index) ?: continue
@@ -68,7 +68,7 @@ object Updater {
             url = asset.optString("browser_download_url")
             if (url.isNotBlank()) break
         }
-        require(url.isNotBlank()) { "в релизе $version нет APK" }
+        require(url.isNotBlank()) { tr("в релизе {} нет APK", version) }
         return Release(version, url, json.optString("name"))
     }
 
@@ -115,7 +115,7 @@ object Updater {
         }
         try {
             val code = connection.responseCode
-            if (code !in 200..299) throw IOException("GitHub ответил кодом $code")
+            if (code !in 200..299) throw IOException(tr("GitHub ответил кодом {}", code))
             val expected = connection.contentLengthLong
             connection.inputStream.use { input ->
                 part.outputStream().use { output -> input.copyTo(output) }
@@ -123,13 +123,13 @@ object Updater {
             // An APK without the Xray kernel weighs about 6 MB instead of 22: a truncated but
             // successful-looking answer is worse than no update at all.
             if (part.length() < 15_000_000) {
-                throw IOException("скачалось ${part.length()} байт — это не целый APK")
+                throw IOException(tr("скачалось {} байт — это не целый APK", part.length()))
             }
             if (expected > 0 && part.length() != expected) {
-                throw IOException("скачалось ${part.length()} из $expected байт")
+                throw IOException(tr("скачалось {} из {} байт", part.length(), expected))
             }
             if (target.exists()) target.delete()
-            if (!part.renameTo(target)) throw IOException("не удалось переименовать ${part.name}")
+            if (!part.renameTo(target)) throw IOException(tr("не удалось переименовать {}", part.name))
             return target
         } finally {
             connection.disconnect()
@@ -151,18 +151,18 @@ object Updater {
         val release = try {
             latest()
         } catch (error: Throwable) {
-            return Outcome("проверка не удалась: " + (error.message ?: "GitHub не ответил"))
+            return Outcome(tr("проверка не удалась: ") + (error.message ?: tr("GitHub не ответил")))
         }
-        if (!newer(release.version, current)) return Outcome("обновлений нет: $current — последняя")
+        if (!newer(release.version, current)) return Outcome(tr("обновлений нет: {} — последняя", current))
         val file = try {
             download(context, release)
         } catch (error: Throwable) {
             return Outcome(
-                "есть ${release.version}, но скачать не вышло: " +
+                tr("есть {}, но скачать не вышло: ", release.version) +
                     (error.message ?: error.javaClass.simpleName),
             )
         }
-        return Outcome("скачано ${release.version}", release.version, file)
+        return Outcome(tr("скачано {}", release.version), release.version, file)
     }
 
     /** May this app hand an APK to the installer at all? */
@@ -186,7 +186,7 @@ object Updater {
      * installer runs as another process.
      */
     fun install(context: Context, file: File) {
-        require(file.exists()) { "файла обновления больше нет: ${file.name}" }
+        require(file.exists()) { tr("файла обновления больше нет: {}", file.name) }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, "application/vnd.android.package-archive")
@@ -204,7 +204,7 @@ object Updater {
         }
         try {
             val code = connection.responseCode
-            if (code !in 200..299) throw IOException("GitHub ответил кодом $code")
+            if (code !in 200..299) throw IOException(tr("GitHub ответил кодом {}", code))
             return connection.inputStream.bufferedReader().use { it.readText() }
         } catch (error: Throwable) {
             connection.disconnect()

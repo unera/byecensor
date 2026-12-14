@@ -71,11 +71,11 @@ object Config {
         directDomains2: List<String> = emptyList(),
         directIps: List<String> = emptyList(),
     ): JSONObject {
-        require(port in 1024..65535) { "порт должен быть от 1024 до 65535" }
-        require(user.isNotBlank()) { "нужен логин SOCKS: без него к прокси подключится кто угодно" }
-        require(password.isNotBlank()) { "нужен пароль SOCKS: без него к прокси подключится кто угодно" }
+        require(port in 1024..65535) { tr("порт должен быть от 1024 до 65535") }
+        require(user.isNotBlank()) { tr("нужен логин SOCKS: без него к прокси подключится кто угодно") }
+        require(password.isNotBlank()) { tr("нужен пароль SOCKS: без него к прокси подключится кто угодно") }
         if (viaServer && server == null) {
-            throw IllegalArgumentException("нужен сервер: без него прокси некуда идти")
+            throw IllegalArgumentException(tr("нужен сервер: без него прокси некуда идти"))
         }
 
         val inbound = JSONObject()
@@ -302,7 +302,7 @@ object Config {
             return server.outbound(mux)
         }
         require(uplinkPort in 1024..65535) {
-            "нужен локальный порт клиента (mieru/naive): без него трафику некуда идти"
+            tr("нужен локальный порт клиента (mieru/naive): без него трафику некуда идти")
         }
         return JSONObject()
             .put("tag", "proxy")

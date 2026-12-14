@@ -57,7 +57,7 @@ object Probe {
         var read = 0
         while (read < size) {
             val count = input.read(buffer, read, size - read)
-            if (count < 0) throw Stage("прокси закрыл соединение на середине ответа")
+            if (count < 0) throw Stage(tr("прокси закрыл соединение на середине ответа"))
             read += count
         }
         return buffer
@@ -81,10 +81,10 @@ object Probe {
                     network?.let { runCatching { it.bindSocket(socket) } }
                     socket.connect(InetSocketAddress(server.host, server.port), timeoutMs)
                     val ms = System.currentTimeMillis() - started
-                    Result(true, "${server.host}:${server.port} отвечает, ${ms} мс")
+                    Result(true, tr("{}:{} отвечает, {} мс", server.host, server.port, ms))
                 }
             } catch (error: IOException) {
-                Result(false, "${server.host}:${server.port} не отвечает: ${error.message ?: "нет связи"}")
+                Result(false, tr("{}:{} не отвечает: {}", server.host, server.port, error.message ?: "нет связи"))
             }
             if (answer.ok) return answer
             last = answer.text
@@ -133,13 +133,13 @@ object Probe {
         targetPort: Int = 443,
         timeoutMs: Int = 8000,
     ): Result = try {
-        at("проверка через прокси")
+        at(tr("проверка через прокси"))
         open(socksPort, user, password, targetHost, targetPort, timeoutMs).use {
-            at("ответ получен")
-            Result(true, "туннель отвечает")
+            at(tr("ответ получен"))
+            Result(true, tr("туннель отвечает"))
         }
     } catch (broken: Throwable) {
-        Result(false, broken.message ?: "туннель не ответил")
+        Result(false, broken.message ?: tr("туннель не ответил"))
     }
 
     fun socks(
@@ -156,11 +156,11 @@ object Probe {
             socket.getOutputStream().flush()
             val answer = socket.getInputStream().bufferedReader().readText()
             val body = answer.substringAfter("\r\n\r\n", "").trim()
-            if (body.isBlank()) Result(false, "прокси ответил, но тело пустое: ${answer.take(80)}")
+            if (body.isBlank()) Result(false, tr("прокси ответил, но тело пустое: {}", answer.take(80)))
             else Result(true, body.trim().take(46))
         }
     } catch (error: Stage) {
-        Result(false, error.message ?: "прокси не пустил")
+        Result(false, error.message ?: tr("прокси не пустил"))
     } catch (error: IOException) {
         Result(false, short(error))
     }
@@ -181,16 +181,16 @@ object Probe {
      * two arrived: that difference is the diagnosis.
      */
     fun proxy(port: Int, user: String, password: String, timeoutMs: Int = 12_000): Result {
-        at("проверка через HTTPS")
+        at(tr("проверка через HTTPS"))
         val secure = socksHttps(port, user, password, timeoutMs = timeoutMs)
         if (secure.ok) return secure
-        at("проверка через HTTP")
+        at(tr("проверка через HTTP"))
         val plain = socks(port, user, password, timeoutMs = timeoutMs)
         return when {
             plain.ok -> Result(
                 false,
-                "HTTPS не проходит (${secure.text}), а HTTP проходит: ${plain.text}. " +
-                    "Похоже на MTU канала до сервера",
+                tr("HTTPS не проходит ({}), а HTTP проходит: {}. ", secure.text, plain.text) +
+                    tr("Похоже на MTU канала до сервера"),
             )
             else -> Result(false, secure.text)
         }
@@ -220,7 +220,7 @@ object Probe {
 
     fun whatsappPort(port: Int, expectOwnCertificate: Boolean, timeoutMs: Int = 4000): Result = try {
         val started = System.currentTimeMillis()
-        at("соединение с портом $port")
+        at(tr("соединение с портом {}", port))
         val raw = java.net.Socket()
         raw.connect(java.net.InetSocketAddress("127.0.0.1", port), timeoutMs)
         raw.soTimeout = timeoutMs
@@ -232,7 +232,7 @@ object Probe {
         val serverName = if (expectOwnCertificate) "proxy.whatsapp.net" else "whatsapp.net"
         val tls = factory.createSocket(raw, serverName, port, true) as javax.net.ssl.SSLSocket
         try {
-            at("рукопожатие с портом $port")
+            at(tr("рукопожатие с портом {}", port))
             tls.startHandshake()
             val issuer = tls.session.peerCertificates.firstOrNull()
                 ?.let { (it as? java.security.cert.X509Certificate)?.issuerDN?.name }
@@ -240,9 +240,9 @@ object Probe {
             val own = issuer.contains("proxy.whatsapp.net")
             val ms = System.currentTimeMillis() - started
             when {
-                expectOwnCertificate && !own -> Result(false, "не наш сертификат: $issuer")
-                !expectOwnCertificate && own -> Result(false, "вернулся наш сертификат вместо whatsapp.net")
-                else -> Result(true, "$ms мс")
+                expectOwnCertificate && !own -> Result(false, tr("не наш сертификат: {}", issuer))
+                !expectOwnCertificate && own -> Result(false, tr("вернулся наш сертификат вместо whatsapp.net"))
+                else -> Result(true, tr("{} мс", ms))
             }
         } finally {
             runCatching { tls.close() }
@@ -273,17 +273,17 @@ object Probe {
             val body = answer.substringAfter("\r\n\r\n", "").trim()
             val ms = System.currentTimeMillis() - started
             if (body.isBlank()) {
-                Result(false, "TLS прошёл, но ответ пустой: $status")
+                Result(false, tr("TLS прошёл, но ответ пустой: {}", status))
             } else {
                 // short on purpose: two lines of prose push the screen around, and the only two
                 // things worth reading are where we came out and how long it took
-                Result(true, "${body.trim().take(46)} · $ms мс")
+                Result(true, tr("{} · {} мс", body.trim().take(46), ms))
             }
         } finally {
             runCatching { tls.close() }
         }
     } catch (error: Stage) {
-        Result(false, error.message ?: "прокси не пустил")
+        Result(false, error.message ?: tr("прокси не пустил"))
     } catch (error: IOException) {
         Result(false, short(error))
     }
@@ -310,10 +310,10 @@ object Probe {
         val uri = try {
             java.net.URI(url)
         } catch (error: Exception) {
-            return Result(false, "не разобрал адрес: ${error.message}")
+            return Result(false, tr("не разобрал адрес: {}", error.message))
         }
-        if (uri.scheme != "https" && uri.scheme != "http") return Result(false, "нужен http(s)-адрес")
-        val host = uri.host ?: return Result(false, "в адресе нет хоста")
+        if (uri.scheme != "https" && uri.scheme != "http") return Result(false, tr("нужен http(s)-адрес"))
+        val host = uri.host ?: return Result(false, tr("в адресе нет хоста"))
         val secure = uri.scheme == "https"
         val hostPort = if (uri.port > 0) uri.port else if (secure) 443 else 80
         val path = (uri.rawPath?.ifBlank { "/" } ?: "/") + (uri.rawQuery?.let { "?$it" } ?: "")
@@ -339,13 +339,13 @@ object Probe {
             val header = StringBuilder()
             while (!header.endsWith("\r\n\r\n")) {
                 val byte = input.read()
-                if (byte < 0) return Result(false, "сервер закрыл соединение до ответа")
+                if (byte < 0) return Result(false, tr("сервер закрыл соединение до ответа"))
                 header.append(byte.toChar())
-                if (header.length > 16_384) return Result(false, "ответ без заголовков")
+                if (header.length > 16_384) return Result(false, tr("ответ без заголовков"))
             }
             val status = header.lineSequence().firstOrNull().orEmpty()
             if (!status.contains(" 200") && !status.contains(" 206")) {
-                return Result(false, "сервер ответил: ${status.take(60)}")
+                return Result(false, tr("сервер ответил: {}", status.take(60)))
             }
             val firstByteAt = System.currentTimeMillis()
             var total = 0L
@@ -357,13 +357,13 @@ object Probe {
             }
             val elapsed = System.currentTimeMillis() - started
             if (total <= 0) {
-                Result(false, "тело ответа пустое")
+                Result(false, tr("тело ответа пустое"))
             } else {
                 val mb = total / (1024.0 * 1024.0)
                 val seconds = (System.currentTimeMillis() - firstByteAt) / 1000.0
                 val rate = if (seconds > 0) mb / seconds else mb
                 val ttfb = firstByteAt - started
-                Result(true, String.format("%.1f МБ за %.1f с · %.2f МБ/с · первый байт %d мс",
+                Result(true, String.format(tr("%.1f МБ за %.1f с · %.2f МБ/с · первый байт %d мс"),
                     mb, elapsed / 1000.0, rate, ttfb))
             }
         } catch (error: IOException) {
@@ -390,7 +390,7 @@ object Probe {
         hostPort: Int,
         timeoutMs: Int,
     ): Socket {
-        at("соединение с ядром")
+        at(tr("соединение с ядром"))
         val socket = Socket()
         socket.connect(InetSocketAddress("127.0.0.1", port), timeoutMs)
         socket.soTimeout = timeoutMs
@@ -401,8 +401,8 @@ object Probe {
         out.write(byteArrayOf(0x05, 0x01, 0x02))
         out.flush()
         val greeting = readFully(input, 2)
-        if (greeting[0].toInt() != 0x05) throw Stage("это не SOCKS5: версия ${greeting[0]}")
-        if (greeting[1].toInt() != 0x02) throw Stage("прокси не принял вход с паролем")
+        if (greeting[0].toInt() != 0x05) throw Stage(tr("это не SOCKS5: версия {}", greeting[0]))
+        if (greeting[1].toInt() != 0x02) throw Stage(tr("прокси не принял вход с паролем"))
 
         val userBytes = user.toByteArray(Charsets.UTF_8)
         val passBytes = password.toByteArray(Charsets.UTF_8)
@@ -415,7 +415,7 @@ object Probe {
         out.write(auth)
         out.flush()
         val authAnswer = readFully(input, 2)
-        if (authAnswer[1].toInt() != 0x00) throw Stage("прокси не принял логин или пароль")
+        if (authAnswer[1].toInt() != 0x00) throw Stage(tr("прокси не принял логин или пароль"))
 
         val hostBytes = host.toByteArray(Charsets.UTF_8)
         val connect = ByteArray(7 + hostBytes.size)
@@ -431,7 +431,7 @@ object Probe {
         out.flush()
         val reply = readFully(input, 4)
         if (reply[1].toInt() != 0x00) {
-            throw Stage("прокси не выпустил наружу (код ${reply[1]}): похоже, не работает сервер")
+            throw Stage(tr("прокси не выпустил наружу (код {}): похоже, не работает сервер", reply[1]))
         }
         // the rest of the reply is the bound address; read it to stay in sync with the stream
         when (reply[3].toInt()) {
@@ -441,7 +441,7 @@ object Probe {
                 val length = readFully(input, 1)[0].toInt()
                 if (length > 0) readFully(input, length + 2)
             }
-            else -> throw Stage("прокси ответил не по протоколу SOCKS5")
+            else -> throw Stage(tr("прокси ответил не по протоколу SOCKS5"))
         }
         return socket
     }
@@ -457,14 +457,14 @@ object Probe {
         val kind = error.javaClass.simpleName
         return when {
             text.contains("BAD_DECRYPT") || text.contains("BAD_RECORD_MAC") ->
-                "ошибка TLS: поток через прокси повреждён"
+                tr("ошибка TLS: поток через прокси повреждён")
             text.contains("timed out", true) || error is java.net.SocketTimeoutException ->
-                "нет ответа от прокси"
-            text.contains("refused", true) -> "прокси не слушает: приложение не запущено"
+                tr("нет ответа от прокси")
+            text.contains("refused", true) -> tr("прокси не слушает: приложение не запущено")
             text.contains("unreachable", true) || text.contains("unknown host", true) ->
-                "нет сети"
-            text.isBlank() -> "ошибка: $kind"
-            else -> "ошибка: " + text.lineSequence().first().take(60)
+                tr("нет сети")
+            text.isBlank() -> tr("ошибка: {}", kind)
+            else -> tr("ошибка: ") + text.lineSequence().first().take(60)
         }
     }
 
@@ -477,18 +477,18 @@ object Probe {
         }
         try {
             val code = connection.responseCode
-            if (code !in 200..299) return@runCatching Result(false, "подписка ответила кодом $code")
+            if (code !in 200..299) return@runCatching Result(false, tr("подписка ответила кодом {}", code))
             val body = connection.inputStream.bufferedReader().readText()
             val direct = Server.parseAll(body)
             val servers = if (direct.isNotEmpty()) direct else Server.parseAll(
                 String(java.util.Base64.getMimeDecoder().decode(body.trim()), Charsets.UTF_8),
             )
-            if (servers.isEmpty()) Result(false, "ответ получен, но ссылок в нём нет")
-            else Result(true, "в подписке ${servers.size} серверов")
+            if (servers.isEmpty()) Result(false, tr("ответ получен, но ссылок в нём нет"))
+            else Result(true, tr("в подписке {} серверов", servers.size))
         } finally {
             connection.disconnect()
         }
     }.getOrElse { error ->
-        Result(false, "подписка не открылась: ${error.message ?: "нет связи"}")
+        Result(false, tr("подписка не открылась: {}", error.message ?: "нет связи"))
     }
 }

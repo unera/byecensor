@@ -2,6 +2,8 @@ package ru.uvw.byecensor
 
 import android.app.Application
 import androidx.appcompat.app.AppCompatDelegate
+import ru.uvw.byecensor.logic.I18n
+import ru.uvw.byecensor.store.Store
 
 /**
  * The app is drawn dark on purpose.
@@ -16,5 +18,6 @@ class ByecensorApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+        I18n.apply(Store(this).language)
     }
 }

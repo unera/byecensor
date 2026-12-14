@@ -60,10 +60,10 @@ data class Server(
     /** The xray outbound for this server, exactly as the kernel wants it. */
     fun outbound(mux: Boolean = true): JSONObject {
         require(protocol != MIERU) {
-            "у mieru нет аутбаунда xray: трафик в него несёт локальный клиент"
+            tr("у mieru нет аутбаунда xray: трафик в него несёт локальный клиент")
         }
         require(protocol != NAIVE) {
-            "у naive нет аутбаунда xray: трафик в него несёт локальный клиент"
+            tr("у naive нет аутбаунда xray: трафик в него несёт локальный клиент")
         }
         val outbound = JSONObject().put("tag", "proxy").put("protocol", protocol)
         // Mux keeps one connection for every stream instead of opening a new one per request:
@@ -99,7 +99,7 @@ data class Server(
                 JSONObject().put("address", host).put("port", port)
                     .put("method", method).put("password", secret),
             )))
-            else -> throw IllegalArgumentException("протокол не поддержан: $protocol")
+            else -> throw IllegalArgumentException(tr("протокол не поддержан: {}", protocol))
         }
         val stream = JSONObject()
         if (security == "tls" || security == "reality") {

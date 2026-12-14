@@ -1,5 +1,7 @@
 package ru.uvw.byecensor
 
+import ru.uvw.byecensor.logic.tr
+
 import android.app.Activity
 import android.content.ContentValues
 import android.os.Bundle
@@ -37,7 +39,7 @@ class ExportJournalActivity : Activity() {
         if (token.isEmpty() ||
             !MessageDigest.isEqual(token.toByteArray(), store.journalToken.toByteArray())
         ) {
-            finishWith(RESULT_CANCELED, null, "токен журнала не совпал")
+            finishWith(RESULT_CANCELED, null, tr("токен журнала не совпал"))
             return
         }
         // the same door exports the routing lists: `byecensor://routing?path=…` writes the YAML
@@ -54,19 +56,19 @@ class ExportJournalActivity : Activity() {
             val events = ProxyService.State.events.joinToString("\n")
             buildString {
                 if (events.isNotBlank()) {
-                    appendLine("=== события (последние ${ProxyService.State.events.size}) ===")
+                    appendLine(tr("=== события (последние {}) ===", ProxyService.State.events.size))
                     appendLine(events)
                     appendLine()
-                    appendLine("=== журнал ===")
+                    appendLine(tr("=== журнал ==="))
                 }
-                append(lines.joinToString("\n").ifBlank { "журнал пуст" })
+                append(lines.joinToString("\n").ifBlank { tr("журнал пуст") })
             }
         }
 
         val (folder, name) = destination(what)
         val written = runCatching { write(folder, name, text) }.getOrNull()
         if (written == null) {
-            finishWith(RESULT_CANCELED, null, "не удалось записать файл журнала")
+            finishWith(RESULT_CANCELED, null, tr("не удалось записать файл журнала"))
             return
         }
         finishWith(RESULT_OK, written, null)

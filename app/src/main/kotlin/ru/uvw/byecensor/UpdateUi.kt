@@ -1,5 +1,7 @@
 package ru.uvw.byecensor
 
+import ru.uvw.byecensor.logic.tr
+
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -29,10 +31,10 @@ object UpdateUi {
         onStarted: () -> Unit = {},
     ) {
         AlertDialog.Builder(activity)
-            .setTitle("Обновление $version уже скачано")
-            .setMessage("Установить сейчас?")
-            .setPositiveButton("Установить") { _, _ -> install(activity, file, onStarted) }
-            .setNegativeButton("Позже") { _, _ -> onDecline() }
+            .setTitle(tr("Обновление {} уже скачано", version))
+            .setMessage(tr("Установить сейчас?"))
+            .setPositiveButton(tr("Установить")) { _, _ -> install(activity, file, onStarted) }
+            .setNegativeButton(tr("Позже")) { _, _ -> onDecline() }
             .show()
     }
 
@@ -46,16 +48,16 @@ object UpdateUi {
     fun install(activity: AppCompatActivity, file: File, onStarted: () -> Unit = {}) {
         if (!Updater.canInstall(activity)) {
             AlertDialog.Builder(activity)
-                .setTitle("Нужно разрешение на установку")
+                .setTitle(tr("Нужно разрешение на установку"))
                 .setMessage(
-                    "Android не разрешает приложениям ставить APK без согласия. Откроется " +
-                        "системный экран — включите там «Разрешить установку из этого источника», " +
-                        "и вернитесь сюда: обновление уже скачано.",
+                    tr("Android не разрешает приложениям ставить APK без согласия. Откроется ") +
+                        tr("системный экран — включите там «Разрешить установку из этого источника», ") +
+                        tr("и вернитесь сюда: обновление уже скачано."),
                 )
-                .setPositiveButton("Открыть настройки") { _, _ ->
+                .setPositiveButton(tr("Открыть настройки")) { _, _ ->
                     runCatching { Updater.openInstallPermission(activity) }
                         .onFailure {
-                            toast(activity, "системный экран не открылся: ${it.message}")
+                            toast(activity, tr("системный экран не открылся: {}", it.message))
                         }
                 }
                 .setNegativeButton(android.R.string.cancel, null)
@@ -64,7 +66,7 @@ object UpdateUi {
         }
         runCatching { Updater.install(activity, file) }
             .onSuccess { onStarted() }
-            .onFailure { toast(activity, "установщик не открылся: ${it.message ?: it.javaClass.simpleName}") }
+            .onFailure { toast(activity, tr("установщик не открылся: {}", it.message ?: it.javaClass.simpleName)) }
     }
 
     private fun toast(activity: AppCompatActivity, text: String) =

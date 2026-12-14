@@ -1,5 +1,7 @@
 package ru.uvw.byecensor
 
+import ru.uvw.byecensor.logic.tr
+
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
@@ -41,7 +43,7 @@ object LinkEditor {
             setText(server.link())
             setTextColor(Color.parseColor("#dce6ff"))
             setHintTextColor(Color.parseColor("#6b7280"))
-            setHint("vless://…, mierus://, naive+https://… или JSON mieru")
+            setHint(tr("vless://…, mierus://, naive+https://… или JSON mieru"))
             // 13 × 1.3: ссылку правят глазами и на ходу, а не в лупу
             textSize = 17f
             setTypeface(Typeface.MONOSPACE)
@@ -67,10 +69,10 @@ object LinkEditor {
             )
         }
         val dialog = AlertDialog.Builder(context)
-            .setTitle("ссылка конфигурации")
+            .setTitle(tr("ссылка конфигурации"))
             .setView(holder)
             .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton("Сохранить", null)
+            .setPositiveButton(tr("Сохранить"), null)
             .create()
         // the positive button is overridden: a bad link keeps the dialog open with the text in it
         dialog.setOnShowListener {
@@ -78,10 +80,10 @@ object LinkEditor {
                 val raw = input.text.toString()
                 val parsed = Server.parse(raw)
                 when {
-                    raw.isBlank() -> input.error = "ссылка пустая"
+                    raw.isBlank() -> input.error = tr("ссылка пустая")
                     parsed == null ->
                         input.error =
-                            "не ссылка: нужна vless://, vmess://, trojan://, ss://, mierus://, naive+https:// или JSON mieru"
+                            tr("не ссылка: нужна vless://, vmess://, trojan://, ss://, mierus://, naive+https:// или JSON mieru")
                     else -> {
                         store.replace(server, parsed)
                         dialog.dismiss()

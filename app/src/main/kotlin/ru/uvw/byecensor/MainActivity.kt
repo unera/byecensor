@@ -1,5 +1,7 @@
 package ru.uvw.byecensor
 
+import ru.uvw.byecensor.logic.tr
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -108,7 +110,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(24), dp(10), dp(24), dp(10))
             // помощь слева, настройки справа: две крайние точки полосы, между ними пусто
             addView(TextView(this@MainActivity).apply {
-                text = "? помощь"
+                text = tr("? помощь")
                 textSize = 14f
                 setTextColor(Color.parseColor("#8b8b8b"))
                 isClickable = true
@@ -156,8 +158,8 @@ class MainActivity : AppCompatActivity() {
             val starting = !ProxyService.State.running
             store.configDirty = false
             if (!starting) {
-                runCatching { ProxyService.reload(this, "настройки изменены") }
-                pending("применяю настройки…")
+                runCatching { ProxyService.reload(this, tr("настройки изменены")) }
+                pending(tr("применяю настройки…"))
             }
         }
         refresh()
@@ -190,12 +192,12 @@ class MainActivity : AppCompatActivity() {
         if (store.askedBatteryFreedom) return
         store.askedBatteryFreedom = true
         AlertDialog.Builder(this)
-            .setTitle("Не давать системе усыплять прокси")
+            .setTitle(tr("Не давать системе усыплять прокси"))
             .setMessage(
-                "Пока прокси работает, телефон будет держать его процесс. Без этого экран " +
-                    "гаснет — и приложения видят «нет сети», хотя прокси запущен.",
+                tr("Пока прокси работает, телефон будет держать его процесс. Без этого экран ") +
+                    tr("гаснет — и приложения видят «нет сети», хотя прокси запущен."),
             )
-            .setPositiveButton("Разрешить") { _, _ ->
+            .setPositiveButton(tr("Разрешить")) { _, _ ->
                 runCatching {
                     startActivity(Intent(
                         Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
@@ -203,7 +205,7 @@ class MainActivity : AppCompatActivity() {
                     ))
                 }
             }
-            .setNegativeButton("Позже", null)
+            .setNegativeButton(tr("Позже"), null)
             .show()
     }
 
@@ -236,7 +238,7 @@ class MainActivity : AppCompatActivity() {
         // «Позже» не отменяет обновление: файл остаётся, и следующий вход спросит снова
         UpdateUi.offerInstall(
             this, version, file,
-            onDecline = { result.text = "обновление $version ждёт: спрошу при следующем входе" },
+            onDecline = { result.text = tr("обновление {} ждёт: спрошу при следующем входе", version) },
             onStarted = { store.pendingUpdateVersion = null; store.pendingUpdateFile = null },
         )
     }
@@ -314,24 +316,24 @@ class MainActivity : AppCompatActivity() {
         if (now - lastRestartAt < 25_000) return
         if (restartsTried >= 3) {
             if (kernelMisses == 2) {
-                val why = ProxyService.State.error ?: "ядро молчит"
-                result.text = "прокси не поднимается сам: $why"
-                ProxyService.State.log("ошибка: три перезапуска подряд не помогли — $why")
+                val why = ProxyService.State.error ?: tr("ядро молчит")
+                result.text = tr("прокси не поднимается сам: {}", why)
+                ProxyService.State.log(tr("ошибка: три перезапуска подряд не помогли — {}", why))
             }
             return
         }
         kernelMisses = 0
         restartsTried += 1
         lastRestartAt = now
-        ProxyService.State.log("порт $port не отвечает — перезапускаю службу")
-        result.text = "прокси не отвечает — перезапускаю…"
+        ProxyService.State.log(tr("порт {} не отвечает — перезапускаю службу", port))
+        result.text = tr("прокси не отвечает — перезапускаю…")
         runCatching { ProxyService.restart(this) }
     }
 
     private fun build(root: LinearLayout) {
         // время — вверху: это первое, что хочется увидеть
         root.addView(TextView(this).apply {
-            text = "Время подключения"
+            text = tr("Время подключения")
             textSize = 15f
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#c9c9c9"))
@@ -400,11 +402,11 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(18) }
         }
-        val sessionColumn = trafficColumn("сессия")
+        val sessionColumn = trafficColumn(tr("сессия"))
         sessionTraffic = sessionColumn
         trafficRow.addView(sessionColumn.view, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         trafficRow.addView(buttonHolder, LinearLayout.LayoutParams(dp(110), dp(110)))
-        val totalColumn = trafficColumn("всего")
+        val totalColumn = trafficColumn(tr("всего"))
         totalTraffic = totalColumn
         totalColumn.view.setOnLongClickListener {
             askTrafficReset()
@@ -414,7 +416,7 @@ class MainActivity : AppCompatActivity() {
         // версия — над кнопкой: в переписке чаще всего спрашивают именно её, а искать её
         // в настройках ради одной строки — лишний путь
         root.addView(TextView(this).apply {
-            text = "версия ${appVersion()}"
+            text = tr("версия {}", appVersion())
             textSize = 12f
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#6b7280"))
@@ -464,7 +466,7 @@ class MainActivity : AppCompatActivity() {
             ).apply { setMargins(dp(12), dp(18), dp(12), 0) }
         }
         header.addView(TextView(this).apply {
-            text = "КОНФИГУРАЦИИ"
+            text = tr("КОНФИГУРАЦИИ")
             textSize = 14f
             letterSpacing = 0.1f
             setTextColor(Color.WHITE)
@@ -524,14 +526,14 @@ class MainActivity : AppCompatActivity() {
         }
         val down = TextView(this).apply {
             textSize = 14f
-            text = "\u2193\uFE0E 0 Б"
+            text = tr("\u2193\uFE0E 0 Б")
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#c9c9c9"))
             setTypeface(android.graphics.Typeface.MONOSPACE)
         }
         val up = TextView(this).apply {
             textSize = 14f
-            text = "\u2191\uFE0E 0 Б"
+            text = tr("\u2191\uFE0E 0 Б")
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#8b8b8b"))
             setTypeface(android.graphics.Typeface.MONOSPACE)
@@ -554,17 +556,17 @@ class MainActivity : AppCompatActivity() {
     /** Reset the lifetime counter — the session one keeps counting, it is this run's own. */
     private fun askTrafficReset() {
         AlertDialog.Builder(this)
-            .setTitle("Сбросить счётчик трафика?")
-            .setMessage("Сумма «всего» начнётся с нуля. Трафик этой сессии останется как есть.")
-            .setPositiveButton("Сбросить") { _, _ ->
+            .setTitle(tr("Сбросить счётчик трафика?"))
+            .setMessage(tr("Сумма «всего» начнётся с нуля. Трафик этой сессии останется как есть."))
+            .setPositiveButton(tr("Сбросить")) { _, _ ->
                 store.trafficUp = 0
                 store.trafficDown = 0
                 ProxyService.State.totalUp = 0
                 ProxyService.State.totalDown = 0
                 totalTraffic?.set(0, 0)
-                result.text = "счётчик трафика сброшен"
+                result.text = tr("счётчик трафика сброшен")
             }
-            .setNegativeButton("Отмена", null)
+            .setNegativeButton(tr("Отмена"), null)
             .show()
     }
 
@@ -606,16 +608,16 @@ class MainActivity : AppCompatActivity() {
             // only teach the person to ignore this line
             !viaServer -> ""
             tunUp -> " · vpn"
-            store.tunMode -> " · vpn не поднят"
+            store.tunMode -> tr(" · vpn не поднят")
             else -> ""
         }
         pill.text = when {
-            !configured -> "нет конфигурации · напрямую"
-            busy -> "Переключаю…"
-            !viaServer -> if (ready) "Напрямую$tunMark" else "Поднимаю прокси…"
-            ready -> "Соединено$tunMark"
-            running -> "Запущено, ждём соединения…"
-            else -> "Не подключено"
+            !configured -> tr("нет конфигурации · напрямую")
+            busy -> tr("Переключаю…")
+            !viaServer -> if (ready) tr("Напрямую{}", tunMark) else tr("Поднимаю прокси…")
+            ready -> tr("Соединено{}", tunMark)
+            running -> tr("Запущено, ждём соединения…")
+            else -> tr("Не подключено")
         }
         pill.setTextColor(
             when {
@@ -644,7 +646,7 @@ class MainActivity : AppCompatActivity() {
         // off. A VPN badge, everything tunneled, and a switch that promises the opposite.
         if (!busy && !store.tunMode && tunUp && now - lastTunAttempt > 5_000) {
             lastTunAttempt = now
-            ProxyService.State.log("tun: интерфейс поднят, а режим выключен — снимаю")
+            ProxyService.State.log(tr("tun: интерфейс поднят, а режим выключен — снимаю"))
             TunService.stop(this)
             // one direct question after the teardown, not a poll: the kernel may hold a duplicate
             // of the descriptor for a moment, and the interface dies with it
@@ -681,7 +683,7 @@ class MainActivity : AppCompatActivity() {
         configsKey = key
         configs.removeAllViews()
         if (servers.isEmpty()) {
-            configs.addView(Ui.line(this, "пусто: нажмите + и вставьте ссылку или подписку").apply {
+            configs.addView(Ui.line(this, tr("пусто: нажмите + и вставьте ссылку или подписку")).apply {
                 setPadding(dp(14), dp(12), dp(14), dp(12))
             })
             return
@@ -708,8 +710,8 @@ class MainActivity : AppCompatActivity() {
                 store.select(server)
                 // a running kernel holds the old server: restart it so the tap does what it says
                 if (!alreadyActive && ProxyService.State.running) {
-                    runCatching { ProxyService.reload(this@MainActivity, "смена профиля") }
-                    result.text = "переключаю на ${server.title()}…"
+                    runCatching { ProxyService.reload(this@MainActivity, tr("смена профиля")) }
+                    result.text = tr("переключаю на {}…", server.title())
                     // a different server is a rebuild like any other: the button waits it out
                     armTransition()
                 }
@@ -769,13 +771,13 @@ class MainActivity : AppCompatActivity() {
         val running = ProxyService.State.running
         val text = buildString {
             appendLine("${server.protocol.uppercase()} · ${server.host}:${server.port}")
-            appendLine("транспорт: ${server.transport}, защита: ${server.security}")
+            appendLine(tr("транспорт: {}, защита: {}", server.transport, server.security))
             if (server.sni.isNotBlank()) appendLine("sni: ${server.sni}")
             if (server.path.isNotBlank()) appendLine("path: ${server.path}")
-            if (server.fingerprint.isNotBlank()) appendLine("отпечаток TLS: ${server.fingerprint}")
-            latency[server.id]?.let { appendLine("задержка: $it мс") }
+            if (server.fingerprint.isNotBlank()) appendLine(tr("отпечаток TLS: {}", server.fingerprint))
+            latency[server.id]?.let { appendLine(tr("задержка: {} мс", it)) }
             if (!active) appendLine()
-            if (!active) append("проверка прокси идёт через активный конфиг, а этот — не он")
+            if (!active) append(tr("проверка прокси идёт через активный конфиг, а этот — не он"))
         }.trim()
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -783,7 +785,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle(server.title())
             .setMessage(text)
             .setView(actions)
-            .setNegativeButton("Закрыть", null)
+            .setNegativeButton(tr("Закрыть"), null)
             .create()
 
         fun action(label: String, run: () -> Unit) {
@@ -796,41 +798,41 @@ class MainActivity : AppCompatActivity() {
             })
         }
 
-        action("Переименовать") { rename(server) }
-        action("Изменить ссылку") { editLink(server) }
+        action(tr("Переименовать")) { rename(server) }
+        action(tr("Изменить ссылку")) { editLink(server) }
         if (server.protocol == Server.MIERU) {
-            action("Скопировать ссылку mieru") {
+            action(tr("Скопировать ссылку mieru")) {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText("mieru", server.mierusLink()))
                 android.widget.Toast.makeText(
-                    this, "ссылка скопирована", android.widget.Toast.LENGTH_SHORT,
+                    this, tr("ссылка скопирована"), android.widget.Toast.LENGTH_SHORT,
                 ).show()
             }
         }
         if (server.protocol == Server.NAIVE) {
-            action("Скопировать ссылку naive") {
+            action(tr("Скопировать ссылку naive")) {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText("naive", server.naiveLink()))
                 android.widget.Toast.makeText(
-                    this, "ссылка скопирована", android.widget.Toast.LENGTH_SHORT,
+                    this, tr("ссылка скопирована"), android.widget.Toast.LENGTH_SHORT,
                 ).show()
             }
         }
-        action("Проверить сервер") {
-            pending("проверяю uplink…")
+        action(tr("Проверить сервер")) {
+            pending(tr("проверяю uplink…"))
             setProbesBusy(true)
             Thread {
                 val answer = Probe.server(server)
                 runOnUiThread {
                     showResult(answer)
-                    answer.text.substringAfter("отвечает,").trim().substringBefore(" мс")
+                    answer.text.substringAfter(tr("отвечает,")).trim().substringBefore(tr(" мс"))
                         .toIntOrNull()?.let { latency[server.id] = it; refreshConfigs() }
                 }
             }.apply { isDaemon = true }.start()
         }
         if (active && running) {
-            action("Проверить прокси") {
-                pending("проверяю прокси…")
+            action(tr("Проверить прокси")) {
+                pending(tr("проверяю прокси…"))
                 setProbesBusy(true)
                 Thread {
                     val answer = Probe.socksHttps(store.port, store.user, store.password)
@@ -838,17 +840,17 @@ class MainActivity : AppCompatActivity() {
                 }.apply { isDaemon = true }.start()
             }
         } else if (!active) {
-            action("Сделать активным") {
+            action(tr("Сделать активным")) {
                 val alreadyActive = store.selected()?.id == server.id
                 store.select(server)
                 if (!alreadyActive && running) {
-                    runCatching { ProxyService.reload(this, "смена профиля") }
+                    runCatching { ProxyService.reload(this, tr("смена профиля")) }
                     armTransition()
                 }
                 refresh()
             }
         }
-        action("Забыть") { confirmForget(server) }
+        action(tr("Забыть")) { confirmForget(server) }
         dialog.show()
     }
 
@@ -865,15 +867,15 @@ class MainActivity : AppCompatActivity() {
             setSelection(text.length)
         }
         AlertDialog.Builder(this)
-            .setTitle("Имя сервера")
+            .setTitle(tr("Имя сервера"))
             .setView(input)
-            .setPositiveButton("Сохранить") { _, _ ->
+            .setPositiveButton(tr("Сохранить")) { _, _ ->
                 val name = input.text.toString().trim()
                 if (name.isBlank()) {
-                    result.text = "имя не может быть пустым"
+                    result.text = tr("имя не может быть пустым")
                 } else {
                     store.replace(server, server.renamed(name))
-                    result.text = "переименовано: $name"
+                    result.text = tr("переименовано: {}", name)
                     refresh()
                 }
             }
@@ -888,7 +890,7 @@ class MainActivity : AppCompatActivity() {
             store = store,
             server = server,
             onSaved = { saved ->
-                result.text = "ссылка сохранена: ${saved.title()}"
+                result.text = tr("ссылка сохранена: {}", saved.title())
                 result.setTextColor(Color.parseColor("#7bd88f"))
                 if (ProxyService.State.running && store.selected()?.id == saved.id) {
                     runCatching { ProxyService.reload(this) }
@@ -904,7 +906,7 @@ class MainActivity : AppCompatActivity() {
     private val tick = object : Runnable {
         override fun run() {
             pendingSeconds += 1
-            result.text = pendingText + " " + pendingSeconds + " с"
+            result.text = pendingText + " " + pendingSeconds + tr(" с")
             pendingTicker.postDelayed(this, 1000)
         }
     }
@@ -929,10 +931,10 @@ class MainActivity : AppCompatActivity() {
     /** Deleting a configuration is not undoable, so it asks first, with its name. */
     private fun confirmForget(server: Server) {
         AlertDialog.Builder(this)
-            .setTitle("Удалить конфигурацию?")
-            .setMessage("Вы уверены, что хотите удалить «${server.title()}»?")
+            .setTitle(tr("Удалить конфигурацию?"))
+            .setMessage(tr("Вы уверены, что хотите удалить «{}»?", server.title()))
             .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton("Удалить") { _, _ ->
+            .setPositiveButton(tr("Удалить")) { _, _ ->
                 store.forget(server)
                 refresh()
             }
@@ -941,7 +943,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Prefix a message with "ошибка" unless the message already says that word. */
     private fun withPrefix(text: String): String =
-        if (text.startsWith("ошибка", ignoreCase = true)) text else "ошибка: $text"
+        if (text.startsWith(tr("ошибка"), ignoreCase = true)) text else tr("ошибка: {}", text)
 
     /**
      * WhatsApp doors: silent when they answer, red and explicit when they do not.
@@ -956,11 +958,11 @@ class MainActivity : AppCompatActivity() {
         val parts = mutableListOf<String>()
         if (chat > 0) {
             val answer = Probe.whatsappPort(chat, expectOwnCertificate = true)
-            if (!answer.ok) parts += "WA чат $chat: " + withPrefix(answer.text)
+            if (!answer.ok) parts += tr("WA чат {}: ", chat) + withPrefix(answer.text)
         }
         if (media > 0) {
             val answer = Probe.whatsappPort(media, expectOwnCertificate = false)
-            if (!answer.ok) parts += "WA медиа $media: " + withPrefix(answer.text)
+            if (!answer.ok) parts += tr("WA медиа {}: ", media) + withPrefix(answer.text)
         }
         return parts.joinToString("\n")
     }
@@ -978,15 +980,15 @@ class MainActivity : AppCompatActivity() {
     /** Download the configured file through the tunnel and report the rate. */
     private fun testSpeed() {
         if (!ProxyService.State.ready) {
-            result.text = "прокси ещё поднимается — нажми через пару секунд"
+            result.text = tr("прокси ещё поднимается — нажми через пару секунд")
             return
         }
-        pending("измеряю скорость…")
+        pending(tr("измеряю скорость…"))
         setProbesBusy(true)
         Thread {
             if (!proxyAnswers()) {
                 runOnUiThread {
-                    showResult(Probe.Result(false, "прокси на ${store.port} не отвечает — смотри журнал"))
+                    showResult(Probe.Result(false, tr("прокси на {} не отвечает — смотри журнал", store.port)))
                 }
                 return@Thread
             }
@@ -1021,16 +1023,16 @@ class MainActivity : AppCompatActivity() {
     private fun testUplink() {
         refreshNetwork()
         val server = store.selected() ?: run {
-            result.text = "сервер не выбран"
+            result.text = tr("сервер не выбран")
             return
         }
-        pending("проверяю uplink…")
+        pending(tr("проверяю uplink…"))
         setProbesBusy(true)
         Thread {
             val answer = Probe.server(server)
             runOnUiThread {
                 showResult(answer)
-                answer.text.substringAfter("отвечает,").trim().substringBefore(" мс")
+                answer.text.substringAfter(tr("отвечает,")).trim().substringBefore(tr(" мс"))
                     .toIntOrNull()?.let { latency[server.id] = it; refreshConfigs() }
             }
         }.apply { isDaemon = true }.start()
@@ -1076,17 +1078,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun testProxy() {
         if (!ProxyService.State.ready) {
-            result.text = "прокси ещё поднимается — нажми через пару секунд"
+            result.text = tr("прокси ещё поднимается — нажми через пару секунд")
             return
         }
-        pending("проверяю прокси…")
+        pending(tr("проверяю прокси…"))
         setProbesBusy(true)
         val run = startProbeRun()
         // A socket timeout is not a promise: DNS, a TLS handshake and a stalled tunnel can each
         // outlast it. The watchdog is what guarantees the screen always ends with an answer.
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
             if (finishProbeRun(run)) {
-                showResult(Probe.Result(false, "проверка не уложилась: " + Probe.stage.ifBlank { "неизвестный шаг" }))
+                showResult(Probe.Result(false, tr("проверка не уложилась: ") + Probe.stage.ifBlank { tr("неизвестный шаг") }))
             }
         }, 20_000)
         Thread {
@@ -1095,7 +1097,7 @@ class MainActivity : AppCompatActivity() {
             if (!proxyAnswers()) {
                 runOnUiThread {
                     if (finishProbeRun(run)) {
-                        showResult(Probe.Result(false, "прокси на ${store.port} не отвечает — смотри журнал"))
+                        showResult(Probe.Result(false, tr("прокси на {} не отвечает — смотри журнал", store.port)))
                     }
                 }
                 return@Thread
@@ -1104,7 +1106,7 @@ class MainActivity : AppCompatActivity() {
                 // 8 seconds per attempt: the whole run has to stay short enough to wait through
                 Probe.proxy(store.port, store.user, store.password, timeoutMs = 8000)
             } catch (error: Throwable) {
-                Probe.Result(false, "проверка сорвалась: " + (error.message ?: error.javaClass.simpleName))
+                Probe.Result(false, tr("проверка сорвалась: ") + (error.message ?: error.javaClass.simpleName))
             }
             runOnUiThread {
                 if (finishProbeRun(run)) showResult(answer)
@@ -1117,7 +1119,7 @@ class MainActivity : AppCompatActivity() {
             val failures = try {
                 whatsappFailures()
             } catch (error: Throwable) {
-                "проверка входов WhatsApp сорвалась: " + (error.message ?: error.javaClass.simpleName)
+                tr("проверка входов WhatsApp сорвалась: ") + (error.message ?: error.javaClass.simpleName)
             }
             if (failures.isNotEmpty()) {
                 runOnUiThread { if (run == probeRun) showResult(Probe.Result(false, failures)) }
@@ -1135,7 +1137,7 @@ class MainActivity : AppCompatActivity() {
     private fun probeColumn(): LinearLayout {
         probeMark = ImageView(this).apply {
             setImageResource(R.drawable.ic_proxy)
-            contentDescription = "тесты"
+            contentDescription = tr("тесты")
             isClickable = true
             background = rounded(Color.parseColor("#161616"), 14f)
             setPadding(dp(11), dp(11), dp(11), dp(11))
@@ -1147,7 +1149,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_HORIZONTAL
             addView(probeMark)
             addView(TextView(this@MainActivity).apply {
-                text = "тест"
+                text = tr("тест")
                 textSize = 8f
                 setTextColor(Color.parseColor("#8b8b8b"))
                 gravity = Gravity.CENTER
@@ -1158,7 +1160,7 @@ class MainActivity : AppCompatActivity() {
 
     /** The three tests in one menu: which one is wanted is the operator's question, not ours. */
     private fun probeMenu() {
-        val items = arrayOf("проверить сервер", "проверить прокси", "скорость")
+        val items = arrayOf(tr("проверить сервер"), tr("проверить прокси"), tr("скорость"))
         AlertDialog.Builder(this)
             .setItems(items) { _, which ->
                 when (which) {
@@ -1180,7 +1182,7 @@ class MainActivity : AppCompatActivity() {
             // подпись — правее переключателя и того же серого, что слово «тест» под кнопкой:
             // это подпись, а не заголовок, и ярче кнопки она быть не должна
             addView(TextView(this@MainActivity).apply {
-                text = "режим vpn"
+                text = tr("режим vpn")
                 textSize = 13f
                 setTextColor(Color.parseColor("#8b8b8b"))
                 setPadding(dp(10), 0, 0, 0)
@@ -1200,7 +1202,7 @@ class MainActivity : AppCompatActivity() {
         store.tunMode = on
         if (!on) {
             TunService.stop(this)
-            result.text = "режим vpn выключен"
+            result.text = tr("режим vpn выключен")
             result.setTextColor(Color.parseColor("#c9c9c9"))
             // taking the interface down restarts the kernel too, and that takes the same seconds
             armTransition()
@@ -1208,7 +1210,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (!store.viaServer) {
             // the switch is a preference: the interface belongs to "через сервер", not to it
-            result.text = "vpn поднимется вместе с кнопкой"
+            result.text = tr("vpn поднимется вместе с кнопкой")
             result.setTextColor(Color.parseColor("#c9c9c9"))
             refresh()
             return
@@ -1229,12 +1231,12 @@ class MainActivity : AppCompatActivity() {
             runCatching { startActivityForResult(consent, requestVpn) }.onFailure {
                 store.tunMode = false
                 tunSwitch?.setChecked(false)
-                result.text = "не удалось спросить про VPN: ${it.message}"
+                result.text = tr("не удалось спросить про VPN: {}", it.message)
             }
             return
         }
         TunService.start(this)
-        pending("поднимаю vpn…")
+        pending(tr("поднимаю vpn…"))
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -1242,12 +1244,12 @@ class MainActivity : AppCompatActivity() {
         if (requestCode != requestVpn) return
         if (resultCode == RESULT_OK) {
             TunService.start(this)
-            pending("поднимаю vpn…")
+            pending(tr("поднимаю vpn…"))
             armTransition()
         } else {
             store.tunMode = false
             tunSwitch?.setChecked(false)
-            result.text = "без разрешения на VPN туннель не включается"
+            result.text = tr("без разрешения на VPN туннель не включается")
             result.setTextColor(Color.parseColor("#e0574f"))
         }
     }
@@ -1274,11 +1276,11 @@ class MainActivity : AppCompatActivity() {
      */
     private fun buttonPressed() {
         if (transitioning()) {
-            result.text = "ещё не переключилось: подожди, пока крутилка остановится"
+            result.text = tr("ещё не переключилось: подожди, пока крутилка остановится")
             return
         }
         if (store.servers.isEmpty()) {
-            result.text = "жду ссылку в буфере обмена"
+            result.text = tr("жду ссылку в буфере обмена")
             addFromClipboard()
             return
         }
@@ -1299,7 +1301,7 @@ class MainActivity : AppCompatActivity() {
             kernelMisses = 0
             runCatching { ProxyService.restart(this) }
         }
-        pending(if (store.viaServer) "включаю сервер…" else "переключаю напрямую…")
+        pending(if (store.viaServer) tr("включаю сервер…") else tr("переключаю напрямую…"))
         armTransition()
         button.postDelayed({ refresh() }, 600)
     }
@@ -1361,13 +1363,13 @@ class MainActivity : AppCompatActivity() {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val text = clipboard.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
         if (text.isBlank()) {
-            result.text = "в буфере пусто"
+            result.text = tr("в буфере пусто")
             return
         }
         val single = Server.parseAll(text)
         if (single.isNotEmpty()) {
             val added = store.add(single)
-            result.text = if (added == 0) "такая ссылка уже есть" else "добавлено серверов: $added"
+            result.text = if (added == 0) tr("такая ссылка уже есть") else tr("добавлено серверов: {}", added)
             refresh()
             return
         }
@@ -1376,13 +1378,13 @@ class MainActivity : AppCompatActivity() {
         val imported = Server.parseJson(text)
         if (imported.isNotEmpty()) {
             val added = store.add(imported)
-            result.text = if (added == 0) "такой профиль уже есть" else "добавлено профилей: $added"
+            result.text = if (added == 0) tr("такой профиль уже есть") else tr("добавлено профилей: {}", added)
             refresh()
             return
         }
         if (text.startsWith("http://") || text.startsWith("https://")) {
             store.subscription = text.trim()
-            result.text = "тяну подписку…"
+            result.text = tr("тяну подписку…")
             Thread {
                 val answer = Probe.subscription(text.trim())
                 val fetched = if (answer.ok) {
@@ -1393,15 +1395,15 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     result.text = when {
                         !answer.ok -> answer.text
-                        added == 0 -> "в подписке нет новых серверов"
-                        else -> "из подписки добавлено: $added"
+                        added == 0 -> tr("в подписке нет новых серверов")
+                        else -> tr("из подписки добавлено: {}", added)
                     }
                     refresh()
                 }
             }.apply { isDaemon = true }.start()
             return
         }
-        result.text = "в буфере не ссылка и не профиль: нужна vless://…, naive+https://…, JSON mieru или адрес подписки"
+        result.text = tr("в буфере не ссылка и не профиль: нужна vless://…, naive+https://…, JSON mieru или адрес подписки")
     }
 
     /** The version the system knows: BuildConfig would need a build feature this app does not use. */
