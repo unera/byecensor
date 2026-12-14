@@ -498,7 +498,7 @@ class SectionActivity : AppCompatActivity() {
         root.addView(Ui.button(this, "Импортировать из буфера") { importRoutingFromClipboard() })
         root.addView(Ui.line(this,
             "Файл — обычный YAML: секции direct и vpn, домены и IP-адреса вперемешку, " +
-                "подсети тоже; с выбранным файлом геоданных — geoip:ru и geosite:ru. " +
+                "подсети тоже; с выбранным файлом геоданных — geoip:ru и geosite:category-ru. " +
                 "Экспорт сразу предлагает, куда его отправить").apply {
             setPadding(dp(28), 0, dp(28), dp(8))
         })
@@ -559,6 +559,39 @@ class SectionActivity : AppCompatActivity() {
                 "Файл перекачивается раз в сутки; новый файл перезапускает ядро"))
         card.setOnClickListener { pickGeoSource() }
         root.addView(card)
+        val (geoip, geosite) = geoCodes()
+        if (current != null && (geoip.isNotEmpty() || geosite.isNotEmpty())) {
+            root.addView(Ui.line(this, "geoip: ${geoip.size} категорий · geosite: ${geosite.size} категорий")
+                .apply { setPadding(dp(20), dp(6), dp(20), 0) })
+            root.addView(Ui.line(this, "Русский шаблон — нажмите, чтобы добавить в «Напрямую»")
+                .apply { setPadding(dp(20), dp(8), dp(20), dp(2)) })
+            val template = listOf("geoip:ru", "geosite:category-ru", "geoip:private", "geosite:private")
+            val flow = FlowLayout(this).apply { setPadding(dp(16), 0, dp(16), dp(4)) }
+            for (item in template) {
+                val have = item in store.directDomains
+                flow.addView(TextView(this).apply {
+                    text = if (have) "✓ $item" else item
+                    textSize = 15f
+                    setTextColor(if (have) Color.parseColor("#7bd88f") else Color.WHITE)
+                    setPadding(dp(14), dp(9), dp(14), dp(9))
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = dp(14).toFloat()
+                        setColor(Color.parseColor("#1a1a1a"))
+                    }
+                    isClickable = true
+                    setOnClickListener {
+                        store.directDomains = if (have) store.directDomains - item else store.directDomains + item
+                        store.configDirty = true
+                        render()
+                    }
+                    layoutParams = ViewGroup.MarginLayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ).apply { setMargins(0, 0, dp(8), dp(8)) }
+                })
+            }
+            root.addView(flow)
+        }
     }
 
     private fun pickGeoSource() {
