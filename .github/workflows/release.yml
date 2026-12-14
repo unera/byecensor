@@ -1,0 +1,101 @@
+name: release
+
+# Full source build: submodules + make (xray, mieru, naive, fdpass), tests, signed release APK.
+# Runs on a version tag; workflow_dispatch runs the same build without publishing (rehearsal).
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # xray's go.mod asks for Go 1.27: the action takes the version right from it.
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: third_party/xray-core/go.mod
+          cache: false
+
+      - name: Android SDK packages
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          BIN="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$BIN" ] || BIN="$(ls -d "$SDK"/cmdline-tools/*/bin/sdkmanager | head -1)"
+          yes | "$BIN" --licenses > /dev/null 2>&1 || true
+          "$BIN" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+
+      - name: Native build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build pkg-config ccache python3
+
+      - name: Cache naive toolchain and ccache
+        uses: actions/cache@v4
+        with:
+          path: |
+            third_party/naiveproxy/src/third_party/llvm-build
+            third_party/naiveproxy/src/gn
+            ~/.cache/ccache
+          key: naive-${{ runner.os }}-${{ hashFiles('third_party/naiveproxy/CHROMIUM_VERSION') }}-${{ github.run_id }}
+          restore-keys: naive-${{ runner.os }}-${{ hashFiles('third_party/naiveproxy/CHROMIUM_VERSION') }}-
+
+      - name: Build native libraries from sources
+        run: make libs
+
+      - name: Unit tests
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Decode signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.BYECENSOR_KEYSTORE }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/byecensor.jks"
+            echo "BYECENSOR_KEYSTORE=$RUNNER_TEMP/byecensor.jks" >> "$GITHUB_ENV"
+          fi
+
+      - name: Assemble release
+        env:
+          BYECENSOR_KEYSTORE_PASS: ${{ secrets.BYECENSOR_KEYSTORE_PASS }}
+          BYECENSOR_KEY_ALIAS: ${{ secrets.BYECENSOR_KEY_ALIAS }}
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Check APK
+        run: ./scripts/check-apk.sh app/build/outputs/apk/release/app-release.apk
+
+      - name: Release notes from CHANGELOG
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          awk -v p="## $V" 'index($0, p)==1 {f=1; next} f && /^## /{exit} f {print}' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if [ ! -s "$RUNNER_TEMP/notes.md" ]; then echo "Release $V" > "$RUNNER_TEMP/notes.md"; fi
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          cp app/build/outputs/apk/release/app-release.apk "byecensor-${V}.apk"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "byecensor-${V}.apk" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "byecensor-${V}.apk" \
+              --title "${V}" --notes-file "$RUNNER_TEMP/notes.md"
+          fi

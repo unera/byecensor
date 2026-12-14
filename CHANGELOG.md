@@ -1,0 +1,80 @@
+# Changelog
+
+Releases are tagged `vX.Y.Z`. Entries here are the source of the GitHub release notes.
+
+## 0.32.10
+
+Review fixes for geo files and routing:
+
+- `geoip:` / `geosite:` prefixes in any case are normalised to what xray accepts; `geosite:category@attrs`
+  and `!geoip:ru` work; `ext:` is no longer treated as a domain prefix.
+- Geo categories are cached and parsed off the UI thread; geo pair is written atomically, one writer at
+  a time, with a size limit and streaming checksum; a failed download leaves the old pair intact.
+- The daily geo check keeps running across kernel rebuilds and never starts a stopped kernel; the
+  routing screen highlights entries that will not work and has a cancel button for a slow download.
+- Auto-update check is off by default (`never`); added tests for the update default, prefix
+  normalisation, attrs, negation and the geo pair install.
+
+## 0.32.9
+
+`.foo` entries are sent to xray as `domain:foo`; hint mentions `keyword:` and `regexp:`.
+
+## 0.32.8
+
+`domain:`, `full:`, `keyword:`, `regexp:`, `dotless:` are domain rules, not broken addresses.
+
+## 0.32.7
+
+Turning geo files off keeps them on disk; turning the same source back on reuses the saved pair.
+
+## 0.32.6
+
+Routing hint explains substring matching: `ru` catches `rutracker.org`, `.ru` catches `www.rutracker.org`,
+the `.ru` zone is `domain:ru`.
+
+## 0.32.5
+
+`.ru` is a valid entry again (plain entries are substring matches in xray's router).
+
+## 0.32.4
+
+`.ru` was marked red; withdrawn in 0.32.5.
+
+## 0.32.3
+
+Geo counts under the source selector; a Russian-template chip set (geoip:ru, geosite:category-ru,
+geoip:private, geosite:private) adds entries to Direct with one tap; hint fixed to `geosite:category-ru`.
+
+## 0.32.2
+
+Routing entries that will not work are highlighted red with a summary line; geo download progress is
+updated once per second.
+
+## 0.32.1
+
+Streaming geo download with a progress bar and journal lines; download can be cancelled.
+
+## 0.32.0
+
+- Auto-update check is off by default (`never`).
+- Geo files: an optional selector on the routing screen with three sources (Loyalsoldier,
+  runetfreedom, Iran-v2ray-rules); `geoip:` and `geosite:` entries work once the files are downloaded;
+  the pair is refreshed daily, a changed checksum restarts the kernel, a missing category is logged
+  and skipped instead of stopping the kernel.
+- Bundled geo files removed from the APK.
+
+## 0.31.1
+
+Quieter journal: xray access log off (`"access": "none"`), mieru at `WARN`, naive without INFO lines.
+
+## 0.31.0
+
+NaiveProxy engine: `naive+https://user:pass@host:port#name` links (also `naive+quic://` and bare
+`naive://`), `libnaive.so` running as a local process next to the kernel like mieru, copy-link action,
+editor hints and a Help section.
+
+## 0.30.2
+
+- App autostart: pick apps, a pause after the proxy is up, a pause between apps; fires on a cold
+  service start only. Needs the "display over other apps" permission (grant restricted settings first).
+- "Stop and exit" item in Settings: tears the tunnel down, stops the service, closes the app.
