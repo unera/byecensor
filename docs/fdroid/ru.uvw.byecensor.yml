@@ -16,9 +16,9 @@ RepoType: git
 Repo: https://github.com/unera/byecensor.git
 
 Builds:
-  - versionName: 0.34.0
-    versionCode: 172
-    commit: 714eb772b958ef918c15101a5ea0709fb1bc56a6
+  - versionName: 0.34.1
+    versionCode: 173
+    commit: cfa4c3acb198f19a41c5767e2cf55d6dc53d7f1e
     submodules: true
     sudo:
       - apt-get update
@@ -32,5 +32,5 @@ Builds:
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9.]+$
-CurrentVersion: 0.34.0
-CurrentVersionCode: 172
+CurrentVersion: 0.34.1
+CurrentVersionCode: 173
