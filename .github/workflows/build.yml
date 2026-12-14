@@ -38,6 +38,10 @@ jobs:
       - name: Fetch the mieru client
         run: ./scripts/fetch-mieru.sh
 
+      # And the naive client is the third engine, started the same way as mieru.
+      - name: Fetch the naive client
+        run: ./scripts/fetch-naive.sh
+
       # Five kilobytes of C: clearing close-on-exec on the tun descriptor. Without it the kernel
       # is started with a descriptor number that means nothing on Android.
       - name: Build the fd helper
