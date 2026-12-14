@@ -522,5 +522,7 @@ internal object I18nEn {
         "ядро не открыло порт {} за 15 секунд" to "the core did not open port {} in 15 seconds",
         "↑︎ 0 Б" to "↑︎ 0 B",
         "↓︎ 0 Б" to "↓︎ 0 B",
+        "Язык интерфейса" to "Interface language",
+        "Системный" to "System",
     )
 }
