@@ -2,6 +2,19 @@
 
 Releases are tagged `vX.Y.Z`. Entries here are the source of the GitHub release notes.
 
+## 0.34.0
+
+- Interface in three languages: Russian, English and Chinese, with a language selector in
+  Settings (System / Русский / English / 中文) that applies at once.
+- Every interface string goes through the translation layer with the Russian text as fallback;
+  English fixed where it was mixed with Russian: update interval labels, Cancel buttons,
+  "0 disables it", totals, VPN hint.
+- Geo routing fixes from the review: case-insensitive `geoip:`/`geosite:` prefixes and canonical
+  form sent to the kernel, `geosite:category@attrs`, `!geoip:ru`, atomic install of the geo pair
+  with one writer and a size limit, cached categories, off-thread parsing, cancelable download.
+- F-Droid preparation: fastlane metadata (en/ru/zh), icon 512, screenshots, fdroiddata draft,
+  release workflow that builds all native libraries from sources and signs tagged releases.
+
 ## 0.32.10
 
 Review fixes for geo files and routing:
