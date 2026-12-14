@@ -46,6 +46,10 @@ object Geo {
     /** Where the downloaded pair lives: filesDir/geo. */
     fun dir(filesDir: File): File = File(filesDir, "geo")
 
+    /** True when both files are on disk. */
+    fun present(dir: File): Boolean =
+        File(dir, "geoip.dat").exists() && File(dir, "geosite.dat").exists()
+
     /**
      * A routing entry that names a geo category: "geoip:ru" → ("geoip", "RU"), "geosite:ru" →
      * ("geosite", "RU"); anything else → null.

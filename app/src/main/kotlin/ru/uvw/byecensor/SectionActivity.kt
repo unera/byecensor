@@ -560,6 +560,11 @@ class SectionActivity : AppCompatActivity() {
                 "Файл перекачивается раз в сутки; новый файл перезапускает ядро"))
         card.setOnClickListener { pickGeoSource() }
         root.addView(card)
+        val saved = Geo.source(store.geoFilesSource)
+        if (current == null && saved != null && Geo.present(Geo.dir(filesDir))) {
+            root.addView(Ui.line(this, "сохранённые файлы: ${saved.title} — включатся без скачивания")
+                .apply { setPadding(dp(20), dp(6), dp(20), 0) })
+        }
         val (geoip, geosite) = geoCodes()
         if (current != null && (geoip.isNotEmpty() || geosite.isNotEmpty())) {
             root.addView(Ui.line(this, "geoip: ${geoip.size} категорий · geosite: ${geosite.size} категорий")
@@ -601,11 +606,21 @@ class SectionActivity : AppCompatActivity() {
             .setTitle("Использовать файл геоданных")
             .setItems(labels.toTypedArray()) { _, which ->
                 if (which == 0) {
+                    // files stay on disk: switching geo data off and on again takes the same
+                    // version back without downloading it again
                     store.geoSource = ""
                     store.configDirty = true
                     render()
                 } else {
-                    downloadGeo(Geo.SOURCES[which - 1])
+                    val source = Geo.SOURCES[which - 1]
+                    if (store.geoFilesSource == source.key && Geo.present(Geo.dir(filesDir))) {
+                        store.geoSource = source.key
+                        store.configDirty = true
+                        render()
+                        toast("используются сохранённые геофайлы")
+                    } else {
+                        downloadGeo(source)
+                    }
                 }
             }
             .show()
@@ -659,6 +674,7 @@ class SectionActivity : AppCompatActivity() {
                 dialog.dismiss()
                 result.onSuccess { changed ->
                     store.geoSource = source.key
+                    store.geoFilesSource = source.key
                     store.geoCheckedAt = System.currentTimeMillis()
                     store.configDirty = true
                     ProxyService.State.log(

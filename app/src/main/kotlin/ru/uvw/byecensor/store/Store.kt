@@ -311,6 +311,16 @@ class Store(context: Context) {
         get() = prefs.getLong("geo-checked-at", 0L)
         set(value) = prefs.edit().putLong("geo-checked-at", value).apply()
 
+    /**
+     * Which source the files currently on disk came from.
+     *
+     * Kept separately from [geoSource] so that switching geo data off and on again reuses the
+     * downloaded copy instead of fetching the same megabytes a second time.
+     */
+    var geoFilesSource: String
+        get() = prefs.getString("geo-files-source", "").orEmpty()
+        set(value) = prefs.edit().putString("geo-files-source", value.trim()).apply()
+
     private fun writeDomains (key: String, value: List<String>) {
         prefs.edit()
             .putString(key, value.map { it.trim() }.filter { it.isNotBlank() }.joinToString("\n"))
