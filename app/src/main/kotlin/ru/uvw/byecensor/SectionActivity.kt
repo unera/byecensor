@@ -503,8 +503,12 @@ class SectionActivity : AppCompatActivity() {
                 "а для регулярки есть regexp:").apply {
             setPadding(dp(28), 0, dp(28), dp(8))
         })
-        val (geoip, geosite) = geoCodes()
-        val invalid = Routing.invalid(store.directDomains + store.proxyDomains, geoip, geosite)
+        val loaded = geoCodes()
+        val invalid = if (loaded == null) {
+            emptySet()
+        } else {
+            Routing.invalid(store.directDomains + store.proxyDomains, loaded.first, loaded.second)
+        }
         domainSection(
             title = "Напрямую",
             hint = "Эти домены идут мимо сервера. Долгое нажатие — удалить. Красным — не сработают",
@@ -533,20 +537,34 @@ class SectionActivity : AppCompatActivity() {
     }
 
     private var geoCacheKey = ""
-    private var geoCache: Pair<Set<String>, Set<String>> = emptySet<String>() to emptySet()
+    private var geoCache: Pair<Set<String>, Set<String>>? = null
+    private var geoLoading = false
 
-    /** The categories the current geo files carry; empty when no source is selected or files are gone. */
-    private fun geoCodes(): Pair<Set<String>, Set<String>> {
+    /**
+     * The categories the current geo files carry.
+     *
+     * Empty when no source is selected or the files are gone; null while they are being read —
+     * parsing 30 MB of protobuf from the UI thread froze the screen for a noticeable moment.
+     */
+    private fun geoCodes(): Pair<Set<String>, Set<String>>? {
         if (store.geoSource.isBlank()) return emptySet<String>() to emptySet()
         val dir = Geo.dir(filesDir)
         val ip = File(dir, "geoip.dat")
         val site = File(dir, "geosite.dat")
         val key = "${store.geoSource}:${ip.length()}:${ip.lastModified()}:${site.length()}:${site.lastModified()}"
-        if (key == geoCacheKey) return geoCache
-        val value = Geo.codes(ip) to Geo.codes(site)
-        geoCacheKey = key
-        geoCache = value
-        return value
+        geoCache?.let { if (key == geoCacheKey) return it }
+        if (geoLoading) return null
+        geoLoading = true
+        Thread {
+            val value = Geo.categories(dir)
+            runOnUiThread {
+                geoLoading = false
+                geoCacheKey = key
+                geoCache = value
+                if (!isFinishing && !isDestroyed) render()
+            }
+        }.apply { isDaemon = true }.start()
+        return null
     }
 
     /** The geo-data selector: which source the files come from, or none at all. */
@@ -565,13 +583,24 @@ class SectionActivity : AppCompatActivity() {
             root.addView(Ui.line(this, "сохранённые файлы: ${saved.title} — включатся без скачивания")
                 .apply { setPadding(dp(20), dp(6), dp(20), 0) })
         }
-        val (geoip, geosite) = geoCodes()
+        val loaded = geoCodes()
+        if (current != null && loaded == null) {
+            root.addView(Ui.line(this, "считаю категории геофайлов…")
+                .apply { setPadding(dp(20), dp(6), dp(20), 0) })
+            return
+        }
+        val (geoip, geosite) = loaded ?: (emptySet<String>() to emptySet())
         if (current != null && (geoip.isNotEmpty() || geosite.isNotEmpty())) {
             root.addView(Ui.line(this, "geoip: ${geoip.size} категорий · geosite: ${geosite.size} категорий")
                 .apply { setPadding(dp(20), dp(6), dp(20), 0) })
             root.addView(Ui.line(this, "Русский шаблон — нажмите, чтобы добавить в «Напрямую»")
                 .apply { setPadding(dp(20), dp(8), dp(20), dp(2)) })
             val template = listOf("geoip:ru", "geosite:category-ru", "geoip:private", "geosite:private")
+                .filter { item ->
+                    val entry = Geo.parseEntry(item) ?: return@filter false
+                    (if (entry.kind == "geoip") geoip else geosite).contains(entry.code)
+                }
+            if (template.isEmpty()) return
             val flow = FlowLayout(this).apply { setPadding(dp(16), 0, dp(16), dp(4)) }
             for (item in template) {
                 val have = item in store.directDomains
@@ -644,9 +673,11 @@ class SectionActivity : AppCompatActivity() {
             addView(bar)
             addView(state)
         }
+        var cancelled = false
         val dialog = AlertDialog.Builder(this)
             .setTitle(source.title)
             .setView(body)
+            .setNegativeButton("Отмена") { _, _ -> cancelled = true }
             .setCancelable(false)
             .create()
         dialog.show()
@@ -655,16 +686,23 @@ class SectionActivity : AppCompatActivity() {
             val started = System.currentTimeMillis()
             val result = runCatching {
                 var shown = 0L
+                var shownName = ""
                 Geo.install(Geo.dir(filesDir), source) { name, read, total ->
+                    if (cancelled) throw java.util.concurrent.CancellationException("отменено")
                     val now = System.currentTimeMillis()
-                    if (now - shown < 1000 && read < total) return@install
+                    // Progress at most once per second, and the bar starts over for the second
+                    // file: the first one finished at 100%, the second is a new download.
+                    if (name == shownName && now - shown < 1000) return@install
+                    shownName = name
                     shown = now
                     runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
                         if (total > 0) {
                             bar.isIndeterminate = false
                             bar.progress = ((read * 1000) / total).toInt()
                             state.text = "$name: ${read / 1024} из ${total / 1024} КБ"
                         } else {
+                            bar.isIndeterminate = true
                             state.text = "$name: ${read / 1024} КБ"
                         }
                     }
@@ -672,7 +710,13 @@ class SectionActivity : AppCompatActivity() {
             }
             runOnUiThread {
                 dialog.dismiss()
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 result.onSuccess { changed ->
+                    if (store.geoSource.isNotBlank() && store.geoSource != source.key) {
+                        // the person picked another source while this download was running
+                        ProxyService.State.log("геоданные: ${source.title} скачан, но выбран уже другой источник")
+                        return@onSuccess
+                    }
                     store.geoSource = source.key
                     store.geoFilesSource = source.key
                     store.geoCheckedAt = System.currentTimeMillis()
@@ -685,6 +729,10 @@ class SectionActivity : AppCompatActivity() {
                     render()
                     toast(if (changed) "геофайлы скачаны" else "геофайлы уже актуальны")
                 }.onFailure {
+                    if (it is java.util.concurrent.CancellationException) {
+                        ProxyService.State.log("геоданные: скачивание отменено")
+                        return@onFailure
+                    }
                     ProxyService.State.log("геоданные: не скачалось — ${it.message}")
                     toast("не скачалось: ${it.message}")
                 }

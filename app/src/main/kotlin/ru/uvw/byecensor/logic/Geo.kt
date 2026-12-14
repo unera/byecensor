@@ -40,6 +40,8 @@ object Geo {
 
     private const val GEOIP = "geoip:"
     private const val GEOSITE = "geosite:"
+    /** Both real files are tens of megabytes; anything above this is a bad answer or a trap. */
+    private const val MAX_FILE = 200L * 1024 * 1024
 
     fun source(key: String?): Source? = SOURCES.firstOrNull { it.key == key }
 
@@ -51,23 +53,51 @@ object Geo {
         File(dir, "geoip.dat").exists() && File(dir, "geosite.dat").exists()
 
     /**
-     * A routing entry that names a geo category: "geoip:ru" → ("geoip", "RU"), "geosite:ru" →
-     * ("geosite", "RU"); anything else → null.
+     * One routing entry that names a geo category, parsed: "geoip:ru" → kind geoip, code RU.
      *
-     * The category is upper-cased because that is how it is stored inside the files (the country
-     * codes are uppercase there), while people write them in any case.
+     * Xray accepts the prefixes in lower case only, so the parser takes any case and
+     * [canonical] gives back what the kernel understands. `geoip:` may be negated with `!` —
+     * `!geoip:ru` is an ip rule — while `geosite:` may not. `geosite:category-ru@ads` carries
+     * attributes after `@`, and the category checked against the file is the part before it.
      */
-    fun entry(value: String): Pair<String, String>? {
-        val trimmed = value.trim()
-        val lower = trimmed.lowercase()
-        return when {
-            lower.startsWith(GEOIP) -> "geoip" to trimmed.substring(GEOIP.length).trim().uppercase()
-            lower.startsWith(GEOSITE) -> "geosite" to trimmed.substring(GEOSITE.length).trim().uppercase()
-            else -> null
-        }
+    data class Entry(val kind: String, val code: String, val attrs: String, val negate: Boolean) {
+        fun canonical(): String = (if (negate) "!" else "") + kind + ":" + code + attrs
     }
 
-    fun isEntry(value: String): Boolean = entry(value) != null
+    fun parseEntry(value: String): Entry? {
+        var text = value.trim()
+        var negate = false
+        if (text.startsWith("!")) {
+            negate = true
+            text = text.substring(1).trim()
+        }
+        val lower = text.lowercase()
+        val kind = when {
+            lower.startsWith(GEOIP) -> "geoip"
+            lower.startsWith(GEOSITE) -> "geosite"
+            else -> return null
+        }
+        if (kind == "geosite" && negate) return null
+        var rest = text.substring(if (kind == "geoip") GEOIP.length else GEOSITE.length)
+        var attrs = ""
+        val at = rest.indexOf('@')
+        if (at >= 0) {
+            // attributes exist on geosite rules only
+            if (kind == "geoip") return null
+            attrs = rest.substring(at)
+            rest = rest.substring(0, at)
+        }
+        val code = rest.trim().uppercase()
+        if (code.isEmpty()) return null
+        return Entry(kind, code, attrs, negate)
+    }
+
+    /** The canonical string xray will read, or null when it is not a geo entry at all. */
+    fun canonicalEntry(value: String): String? = parseEntry(value)?.canonical()
+
+    fun entry(value: String): Pair<String, String>? = parseEntry(value)?.let { it.kind to it.code }
+
+    fun isEntry(value: String): Boolean = parseEntry(value) != null
 
     /**
      * The categories a geo file carries.
@@ -104,8 +134,39 @@ object Geo {
         return result
     }
 
-    fun codes(file: File): Set<String> =
-        if (!file.exists()) emptySet() else runCatching { codes(file.readBytes()) }.getOrDefault(emptySet())
+    fun codes(file: File): Set<String> {
+        if (!file.exists()) return emptySet()
+        return try {
+            codes(file.readBytes())
+        } catch (_: IOException) {
+            emptySet()
+        }
+    }
+
+    private val cacheLock = Any()
+    private var cacheKey = ""
+    private var cacheValue: Pair<Set<String>, Set<String>> = emptySet<String>() to emptySet()
+
+    /**
+     * Categories of the pair in [dir], cached by file stamps.
+     *
+     * Reading and parsing 30 MB on every kernel start (a network change alone restarts it) is a
+     * cost with no reason: the files do not change between downloads.
+     */
+    fun categories(dir: File): Pair<Set<String>, Set<String>> {
+        val ip = File(dir, "geoip.dat")
+        val site = File(dir, "geosite.dat")
+        val key = "${ip.absolutePath}:${ip.length()}:${ip.lastModified()}:${site.length()}:${site.lastModified()}"
+        synchronized(cacheLock) {
+            if (key == cacheKey) return cacheValue
+        }
+        val value = codes(ip) to codes(site)
+        synchronized(cacheLock) {
+            cacheKey = key
+            cacheValue = value
+        }
+        return value
+    }
 
     /** The category code of one entry message: its field 1 string. */
     private fun codeOf(bytes: ByteArray, from: Int, to: Int): String? {
@@ -158,9 +219,9 @@ object Geo {
      */
     fun missing(entries: List<String>, geoip: Set<String>, geosite: Set<String>): List<Missing> =
         entries.mapNotNull { value ->
-            val (kind, code) = entry(value) ?: return@mapNotNull null
-            val known = if (kind == "geoip") geoip else geosite
-            if (code.isNotEmpty() && code in known) null else Missing(value.trim(), kind, code)
+            val entry = parseEntry(value) ?: return@mapNotNull null
+            val known = if (entry.kind == "geoip") geoip else geosite
+            if (entry.code in known) null else Missing(value.trim(), entry.kind, entry.code)
         }.distinctBy { it.entry }
 
     data class Files(val geoip: ByteArray, val geosite: ByteArray)
@@ -194,8 +255,9 @@ object Geo {
      * The checksum is of the downloaded file against what is already on disk: equal means the
      * source has nothing new and the kernel need not be touched; a different sum is a new file,
      * and the caller restarts the kernel on it. A failed download throws and leaves the old files
-     * where they are.
+     * where they are. One download at a time, whoever asks — the UI and the daily check share it.
      */
+    @Synchronized
     fun install(
         dir: File,
         source: Source,
@@ -203,31 +265,64 @@ object Geo {
         onProgress: (name: String, read: Long, total: Long) -> Unit = { _, _, _ -> },
     ): Boolean {
         val files = fetch(source, timeoutMs, onProgress)
-        val changed = !same(dir, "geoip.dat", files.geoip) || !same(dir, "geosite.dat", files.geosite)
+        return installFiles(dir, files.geoip, files.geosite)
+    }
+
+    /**
+     * Put an already downloaded pair in place, atomically as a pair.
+     *
+     * Both files are written next to the old ones under unique names, and only when both are on
+     * disk are they renamed over the old pair — a crash in the middle leaves the previous version
+     * intact rather than half of one version and half of another.
+     */
+    fun installFiles(dir: File, geoip: ByteArray, geosite: ByteArray): Boolean {
+        if (geoip.isEmpty() || geosite.isEmpty()) throw IOException("пустой геофайл")
+        val changed = !same(dir, "geoip.dat", geoip) || !same(dir, "geosite.dat", geosite)
         if (!changed) return false
         dir.mkdirs()
-        write(dir, "geoip.dat", files.geoip)
-        write(dir, "geosite.dat", files.geosite)
-        return true
+        val suffix = ".tmp-" + java.lang.Long.toHexString(System.nanoTime())
+        val tmpIp = File(dir, "geoip.dat$suffix")
+        val tmpSite = File(dir, "geosite.dat$suffix")
+        try {
+            tmpIp.writeBytes(geoip)
+            tmpSite.writeBytes(geosite)
+            if (!tmpIp.renameTo(File(dir, "geoip.dat")) ||
+                !tmpSite.renameTo(File(dir, "geosite.dat"))
+            ) {
+                throw IOException("не удалось заменить геофайлы")
+            }
+            return true
+        } finally {
+            tmpIp.delete()
+            tmpSite.delete()
+        }
     }
 
     private fun same(dir: File, name: String, data: ByteArray): Boolean {
         val file = File(dir, name)
-        return file.exists() && sha256(file.readBytes()) == sha256(data)
-    }
-
-    private fun write(dir: File, name: String, data: ByteArray) {
-        val file = File(dir, name)
-        val tmp = File(dir, "$name.tmp")
-        tmp.writeBytes(data)
-        if (!tmp.renameTo(file)) {
-            file.writeBytes(data)
-            tmp.delete()
+        if (!file.exists()) return false
+        return try {
+            sha256(file) == sha256(data)
+        } catch (_: IOException) {
+            false
         }
     }
 
     fun sha256(data: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
+
+    fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
 
     private fun get(
         url: String,
@@ -244,15 +339,18 @@ object Geo {
             val code = connection.responseCode
             if (code !in 200..299) throw IOException("HTTP $code: $url")
             val total = connection.contentLengthLong
-            val out = java.io.ByteArrayOutputStream(if (total in 1..Int.MAX_VALUE) total.toInt() else 1 shl 20)
+            // a header that claims gigabytes must not become a gigabyte allocation
+            val initial = if (total in 1..MAX_FILE) minOf(total.toInt(), 4 * 1024 * 1024) else 1 shl 20
+            val out = java.io.ByteArrayOutputStream(initial)
             val buffer = ByteArray(64 * 1024)
             connection.inputStream.use { input ->
                 var read = 0L
                 while (true) {
                     val n = input.read(buffer)
                     if (n < 0) break
-                    out.write(buffer, 0, n)
                     read += n
+                    if (read > MAX_FILE) throw IOException("файл слишком большой: $url")
+                    out.write(buffer, 0, n)
                     onProgress(read, total)
                 }
             }

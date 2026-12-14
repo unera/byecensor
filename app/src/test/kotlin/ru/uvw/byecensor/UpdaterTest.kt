@@ -1,5 +1,6 @@
 package ru.uvw.byecensor
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -37,5 +38,11 @@ class UpdaterTest {
     @Test
     fun olderIsNotNewer() {
         assertFalse(Updater.newer("0.8.9", "0.9.0"))
+    }
+
+    @Test
+    fun updateCheckIsOffByDefault() {
+        assertEquals(Updater.Interval.NEVER, Updater.Interval.of(null))
+        assertEquals(Updater.Interval.DAILY, Updater.Interval.of("daily"))
     }
 }

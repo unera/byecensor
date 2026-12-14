@@ -10,7 +10,7 @@
 #   scripts/check-apk.sh [путь к apk]
 #
 # По умолчанию берёт release-сборку. Выходит с кодом 1, если в APK нет ядра,
-# гео-данных или подписи.
+# клиентов (mieru, naive, fdpass) или подписи.
 set -eu
 
 APK=${1:-app/build/outputs/apk/release/app-release.apk}

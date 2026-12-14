@@ -34,11 +34,10 @@ object Routing {
     private val IPV4_LIKE = Regex("""^\d{1,3}(\.\d{1,3}){3}(/\d{1,3})?$""")
 
     /** Prefixes xray's domain matcher understands; such an entry is a name, never an address. */
-    private val DOMAIN_PREFIXES = listOf(
-        "domain:", "full:", "keyword:", "regexp:", "dotless:", "geosite:", "ext:", "ext-domain:", "ext-site:",
-    )
+    private val DOMAIN_PREFIXES = listOf("domain:", "full:", "keyword:", "regexp:", "dotless:", "geosite:")
 
-    fun isDomainRule(value: String): Boolean = DOMAIN_PREFIXES.any { value.startsWith(it) }
+    fun isDomainRule(value: String): Boolean =
+        DOMAIN_PREFIXES.any { value.trim().lowercase().startsWith(it) }
 
     /**
      * True when the entry is a valid address or subnet.
@@ -133,7 +132,13 @@ object Routing {
      */
     fun normalized(value: String): String {
         val trimmed = value.trim()
-        return if (trimmed.length > 1 && trimmed.startsWith(".")) "domain:" + trimmed.substring(1) else trimmed
+        if (trimmed.length > 1 && trimmed.startsWith(".")) return "domain:" + trimmed.substring(1)
+        Geo.canonicalEntry(trimmed)?.let { return it }
+        val lower = trimmed.lowercase()
+        for (prefix in DOMAIN_PREFIXES) {
+            if (lower.startsWith(prefix)) return prefix + trimmed.substring(prefix.length)
+        }
+        return trimmed
     }
 
     /** Split one list into what the kernel wants: names and addresses are different fields. */

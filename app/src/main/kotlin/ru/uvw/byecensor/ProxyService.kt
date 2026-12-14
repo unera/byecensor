@@ -760,15 +760,19 @@ class ProxyService : Service() {
      */
     private fun checkedRoutes(store: Store): Pair<List<String>, List<String>> {
         val dir = Geo.dir(filesDir)
-        val enabled = store.geoSource.isNotBlank()
-        val geoip = if (enabled) Geo.codes(File(dir, "geoip.dat")) else emptySet()
-        val geosite = if (enabled) Geo.codes(File(dir, "geosite.dat")) else emptySet()
-        fun check(values: List<String>): List<String> = values.filter { value ->
-            val (kind, code) = Geo.entry(value) ?: return@filter true
-            val known = if (kind == "geoip") geoip else geosite
-            if (code in known) return@filter true
-            State.log("маршрутизация: ${value.trim()} не найдено в геофайлах — правило пропущено")
-            false
+        val (geoip, geosite) = if (store.geoSource.isNotBlank()) {
+            Geo.categories(dir)
+        } else {
+            emptySet<String>() to emptySet()
+        }
+        fun check(values: List<String>): List<String> {
+            val bad = Geo.missing(values, geoip, geosite).map { it.entry }.toSet()
+            for (value in values) {
+                if (value.trim() in bad) {
+                    State.log("маршрутизация: ${value.trim()} не найдено в геофайлах — правило пропущено")
+                }
+            }
+            return values.filter { it.trim() !in bad }
         }
         return check(store.directDomains) to check(store.proxyDomains)
     }
@@ -786,23 +790,23 @@ class ProxyService : Service() {
     }
 
     private fun geoCycle() {
-        if (kernel == null) {
-            geoStarted.set(false)
-            return
-        }
         val store = Store(this)
         val source = Geo.source(store.geoSource)
-        val due = source != null &&
+        val due = kernel != null && source != null &&
             System.currentTimeMillis() - store.geoCheckedAt >= GEO_CHECK_INTERVAL
         if (due && geoBusy.compareAndSet(false, true)) {
             val app = applicationContext
             Thread {
                 try {
                     val changed = Geo.install(Geo.dir(filesDir), source!!)
-                    Store(app).geoCheckedAt = System.currentTimeMillis()
-                    if (changed) {
+                    val now = Store(app)
+                    now.geoCheckedAt = System.currentTimeMillis()
+                    if (now.geoSource == source.key) now.geoFilesSource = source.key
+                    if (changed && kernel != null) {
                         State.event("геоданные: файл обновился — перезапускаю ядро")
-                        runCatching { rebuilds.execute { replaceKernel() } }
+                        runCatching {
+                            rebuilds.execute { if (kernel != null) replaceKernel() }
+                        }
                     }
                 } catch (error: Throwable) {
                     State.log("геоданные: не скачалось — ${error.message}")
@@ -811,7 +815,11 @@ class ProxyService : Service() {
                 }
             }.apply { isDaemon = true }.start()
         }
-        scheduler.schedule({ geoCycle() }, GEO_CYCLE_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+        // keep ticking even while the kernel is being replaced: a missed tick used to stop the
+        // daily check until the service was restarted
+        runCatching {
+            scheduler.schedule({ geoCycle() }, GEO_CYCLE_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+        }
     }
 
     /**
@@ -862,6 +870,7 @@ class ProxyService : Service() {
     }
 
     override fun onDestroy() {
+        geoStarted.set(false)
         runCatching { rebuilds.execute { stopKernel(replacing = false) } }
         runCatching { rebuilds.shutdown() }
         super.onDestroy()
@@ -1086,7 +1095,7 @@ class ProxyService : Service() {
                 collectTraffic(
                     Store(this),
                     File(applicationInfo.nativeLibraryDir, "libxray.so"),
-                    File(filesDir, "assets"),
+                    Geo.dir(filesDir),
                 )
             }
         }
