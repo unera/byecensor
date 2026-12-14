@@ -502,23 +502,50 @@ class SectionActivity : AppCompatActivity() {
                 "Экспорт сразу предлагает, куда его отправить").apply {
             setPadding(dp(28), 0, dp(28), dp(8))
         })
+        val (geoip, geosite) = geoCodes()
+        val invalid = Routing.invalid(store.directDomains + store.proxyDomains, geoip, geosite)
         domainSection(
             title = "Напрямую",
-            hint = "Эти домены идут мимо сервера. Долгое нажатие — удалить",
+            hint = "Эти домены идут мимо сервера. Долгое нажатие — удалить. Красным — не сработают",
             values = store.directDomains,
             onForget = { value -> store.directDomains = store.directDomains - value; store.configDirty = true },
             onAdd = { value -> store.directDomains = store.directDomains + value; store.configDirty = true },
+            invalid = invalid,
         )
         domainSection(
             title = "Всегда через прокси",
-            hint = "Эти домены идут через сервер, даже если попали в список выше",
+            hint = "Эти домены идут через сервер, даже если попали в список выше. Красным — не сработают",
             values = store.proxyDomains,
             onForget = { value -> store.proxyDomains = store.proxyDomains - value; store.configDirty = true },
             onAdd = { value -> store.proxyDomains = store.proxyDomains + value; store.configDirty = true },
+            invalid = invalid,
         )
+        if (invalid.isNotEmpty()) {
+            root.addView(Ui.line(this, "Не сработают: " + invalid.joinToString(", ")).apply {
+                setTextColor(Color.parseColor("#e0574f"))
+                setPadding(dp(20), 0, dp(20), dp(8))
+            })
+        }
         // Geo files are an optional download: without a chosen source there is nothing to read,
         // and a geoip:/geosite: entry in the lists is simply dropped at start with a line in the log.
         geoSection()
+    }
+
+    private var geoCacheKey = ""
+    private var geoCache: Pair<Set<String>, Set<String>> = emptySet<String>() to emptySet()
+
+    /** The categories the current geo files carry; empty when no source is selected or files are gone. */
+    private fun geoCodes(): Pair<Set<String>, Set<String>> {
+        if (store.geoSource.isBlank()) return emptySet<String>() to emptySet()
+        val dir = Geo.dir(filesDir)
+        val ip = File(dir, "geoip.dat")
+        val site = File(dir, "geosite.dat")
+        val key = "${store.geoSource}:${ip.length()}:${ip.lastModified()}:${site.length()}:${site.lastModified()}"
+        if (key == geoCacheKey) return geoCache
+        val value = Geo.codes(ip) to Geo.codes(site)
+        geoCacheKey = key
+        geoCache = value
+        return value
     }
 
     /** The geo-data selector: which source the files come from, or none at all. */
@@ -578,7 +605,11 @@ class SectionActivity : AppCompatActivity() {
         Thread {
             val started = System.currentTimeMillis()
             val result = runCatching {
+                var shown = 0L
                 Geo.install(Geo.dir(filesDir), source) { name, read, total ->
+                    val now = System.currentTimeMillis()
+                    if (now - shown < 1000 && read < total) return@install
+                    shown = now
                     runOnUiThread {
                         if (total > 0) {
                             bar.isIndeterminate = false
@@ -738,6 +769,7 @@ class SectionActivity : AppCompatActivity() {
         values: List<String>,
         onForget: (String) -> Unit,
         onAdd: (String) -> Unit,
+        invalid: Set<String> = emptySet(),
     ) {
         root.addView(TextView(this).apply {
             text = title
@@ -754,14 +786,15 @@ class SectionActivity : AppCompatActivity() {
             setPadding(dp(16), 0, dp(16), 0)
         }
         for (domain in values) {
+            val bad = domain.trim() in invalid
             plates.addView(TextView(this).apply {
                 text = domain
                 textSize = 15f
-                setTextColor(Color.WHITE)
+                setTextColor(if (bad) Color.parseColor("#e0574f") else Color.WHITE)
                 setPadding(dp(14), dp(9), dp(14), dp(9))
                 background = android.graphics.drawable.GradientDrawable().apply {
                     cornerRadius = dp(14).toFloat()
-                    setColor(Color.parseColor("#1a1a1a"))
+                    setColor(Color.parseColor(if (bad) "#2a1414" else "#1a1a1a"))
                 }
                 isClickable = true
                 setOnLongClickListener {

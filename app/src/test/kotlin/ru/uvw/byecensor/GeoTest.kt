@@ -80,6 +80,16 @@ class GeoTest {
     }
 
     @Test
+    fun `invalid collects broken addresses and missing geo categories`() {
+        val invalid = Routing.invalid(
+            listOf("geoip:ru", "geosite:ru", "999.1.1.1", "example.com"),
+            setOf("RU"),
+            setOf("CN"),
+        )
+        assertEquals(setOf("geosite:ru", "999.1.1.1"), invalid)
+    }
+
+    @Test
     fun `geo entries are not reported as broken addresses`() {
         val rejected = Routing.rejected(listOf("geoip:ru", "geosite:cn", "999.1.1.1"))
         assertEquals(listOf("999.1.1.1"), rejected)

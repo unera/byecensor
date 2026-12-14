@@ -100,6 +100,19 @@ object Routing {
         }
     }
 
+    /**
+     * Entries that will not work: an address that looks like one but is not valid, and a geo
+     * category the chosen geo files do not carry (or the files are off altogether).
+     *
+     * The same rule the kernel start applies — shown in the routing screen in red, so a typo is
+     * seen while it is typed instead of found in the journal after a restart.
+     */
+    fun invalid(values: List<String>, geoip: Set<String>, geosite: Set<String>): Set<String> {
+        val broken = rejected(values).toSet()
+        val missing = Geo.missing(values, geoip, geosite).map { it.entry }.toSet()
+        return values.map { it.trim() }.filter { it in broken || it in missing }.toSet()
+    }
+
     /** Split one list into what the kernel wants: names and addresses are different fields. */
     fun split(values: List<String>): Pair<List<String>, List<String>> {
         val names = mutableListOf<String>()
