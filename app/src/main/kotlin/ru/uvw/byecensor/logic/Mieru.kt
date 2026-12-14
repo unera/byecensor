@@ -45,7 +45,7 @@ object Mieru {
             .put("activeProfile", normalized.optString("profileName"))
             .put("rpcPort", rpcPort)
             .put("socks5Port", socksPort)
-            .put("loggingLevel", "INFO")
+            .put("loggingLevel", "WARN")
     }
 
     /**

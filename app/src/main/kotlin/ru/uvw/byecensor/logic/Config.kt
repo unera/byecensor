@@ -252,7 +252,7 @@ object Config {
         }
 
         val root = JSONObject()
-            .put("log", JSONObject().put("loglevel", "warning"))
+            .put("log", JSONObject().put("access", "none").put("loglevel", "warning"))
             .put("inbounds", inbounds)
             .put("outbounds", outbounds)
             .put("routing", JSONObject().put("domainStrategy", "IPIfNonMatch").put("rules", rules))

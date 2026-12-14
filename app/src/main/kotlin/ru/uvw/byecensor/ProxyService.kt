@@ -681,6 +681,10 @@ class ProxyService : Service() {
         Thread {
             runCatching {
                 proc.inputStream.bufferedReader().forEachLine { line ->
+                    // naive logs every connection at INFO (two lines per tunnel): fetching that
+                    // into the journal buries everything else within minutes. Only bad news stays;
+                    // the chatter is what you look at with a debug build, not on a working phone.
+                    if (line.contains(":INFO:") || line.contains(":VERBOSE")) return@forEachLine
                     State.log("naive: $line")
                     if (line.contains("FATAL", ignoreCase = true) ||
                         line.contains("ERROR", ignoreCase = true)
