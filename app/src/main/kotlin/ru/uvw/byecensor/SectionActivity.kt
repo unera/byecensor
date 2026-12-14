@@ -196,14 +196,17 @@ class SectionActivity : AppCompatActivity() {
         root.addView(checkButton)
         root.addView(state.apply { setPadding(dp(28), 0, dp(28), dp(6)) })
 
+        // an update that is already installed is no longer pending
+        val pendingVersion0 = store.pendingUpdateVersion
+        if (pendingVersion0 != null && !Updater.newer(pendingVersion0, Updater.currentVersion(this))) {
+            store.pendingUpdateVersion = null
+            store.pendingUpdateFile = null
+        }
         val pending = store.pendingUpdate(this)
         val pendingVersion = store.pendingUpdateVersion
         if (pending != null && pendingVersion != null && Updater.newer(pendingVersion, Updater.currentVersion(this))) {
             root.addView(Ui.button(this, tr("Установить обновление {}", pendingVersion)) {
-                UpdateUi.install(this, pending) {
-                    store.pendingUpdateVersion = null
-                    store.pendingUpdateFile = null
-                }
+                UpdateUi.install(this, pending)
             })
         }
 
@@ -256,13 +259,12 @@ class SectionActivity : AppCompatActivity() {
                 state.text = tr("скачано {}, ждёт установки", version)
                 // Отказ здесь не отменяет обновление: файл остаётся, и главный экран спросит
                 // сам — ровно так, как если бы версию нашла фоновая проверка.
+                // the screen shows the downloaded version and the install button too, so a
+                // failed install leaves it visible instead of the app forgetting the update
+                render()
                 UpdateUi.offerInstall(
                     this, version, file,
                     onDecline = { toast(tr("обновление {} ждёт: спрошу на главном экране", version)) },
-                    onStarted = {
-                        store.pendingUpdateVersion = null
-                        store.pendingUpdateFile = null
-                    },
                 )
             }
         }.apply { isDaemon = true }.start()

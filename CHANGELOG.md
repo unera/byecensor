@@ -2,6 +2,12 @@
 
 Releases are tagged `vX.Y.Z`. Entries here are the source of the GitHub release notes.
 
+## 0.34.1
+
+- Update offer stays on screen after a failed install: the waiting update is cleared only when
+  the installed version actually changes, and the update screen now shows the install button
+  right after a manual check.
+
 ## 0.34.0
 
 - Interface in three languages: Russian, English and Chinese, with a language selector in

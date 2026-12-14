@@ -1,0 +1,1 @@
+Update offer stays after a failed install; install button appears right after a manual check.

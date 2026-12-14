@@ -239,7 +239,9 @@ class MainActivity : AppCompatActivity() {
         UpdateUi.offerInstall(
             this, version, file,
             onDecline = { result.text = tr("обновление {} ждёт: спрошу при следующем входе", version) },
-            onStarted = { store.pendingUpdateVersion = null; store.pendingUpdateFile = null },
+            // the waiting update is cleared only when the running version actually changes:
+            // a failed install must leave the offer in place for the next try
+            onStarted = {},
         )
     }
 
