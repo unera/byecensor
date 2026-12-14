@@ -499,7 +499,8 @@ class SectionActivity : AppCompatActivity() {
         root.addView(Ui.line(this,
             "Файл — обычный YAML: секции direct и vpn, домены и IP-адреса вперемешку, " +
                 "подсети тоже; с выбранным файлом геоданных — geoip:ru и geosite:category-ru. " +
-                "Экспорт сразу предлагает, куда его отправить").apply {
+                "Без префикса запись — подстрока: ru заденет rutracker.org, .ru — www.rutracker.org; " +
+                "зона .ru — это domain:ru").apply {
             setPadding(dp(28), 0, dp(28), dp(8))
         })
         val (geoip, geosite) = geoCodes()
