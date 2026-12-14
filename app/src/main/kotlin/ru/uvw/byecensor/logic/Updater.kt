@@ -27,12 +27,15 @@ object Updater {
     const val API = "https://api.github.com/repos/$REPO/releases/latest"
 
     /** How often to look, in hours. Zero means never. */
-    enum class Interval(val key: String, val label: String, val hours: Long) {
-        NEVER("never", tr("никогда"), 0),
-        HOURLY("hourly", tr("ежечасно"), 1),
-        DAILY("daily", tr("ежедневно"), 24),
-        WEEKLY("weekly", tr("еженедельно"), 24 * 7),
+    enum class Interval(val key: String, private val source: String, val hours: Long) {
+        NEVER("never", "никогда", 0),
+        HOURLY("hourly", "ежечасно", 1),
+        DAILY("daily", "ежедневно", 24),
+        WEEKLY("weekly", "еженедельно", 24 * 7),
         ;
+
+        /** Through tr() on every read: the enum is built once, and the language may change later. */
+        val label: String get() = tr(source)
 
         companion object {
             // Off by default: a self-update downloads an APK from outside the store, and that
