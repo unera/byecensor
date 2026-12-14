@@ -168,9 +168,17 @@ object Geo {
      * parses as a geo list with at least one category — a captive portal page or an error page
      * saved as geoip.dat would otherwise replace a working file.
      */
-    fun fetch(source: Source, timeoutMs: Int = 30_000): Files {
-        val geoip = get(source.base + "geoip.dat", timeoutMs)
-        val geosite = get(source.base + "geosite.dat", timeoutMs)
+    fun fetch(
+        source: Source,
+        timeoutMs: Int = 30_000,
+        onProgress: (name: String, read: Long, total: Long) -> Unit = { _, _, _ -> },
+    ): Files {
+        val geoip = get(source.base + "geoip.dat", timeoutMs) { read, total ->
+            onProgress("geoip.dat", read, total)
+        }
+        val geosite = get(source.base + "geosite.dat", timeoutMs) { read, total ->
+            onProgress("geosite.dat", read, total)
+        }
         require(codes(geoip).isNotEmpty()) { "geoip.dat с ${source.title} не похож на geoip.dat" }
         require(codes(geosite).isNotEmpty()) { "geosite.dat с ${source.title} не похож на geosite.dat" }
         return Files(geoip, geosite)
@@ -184,8 +192,13 @@ object Geo {
      * and the caller restarts the kernel on it. A failed download throws and leaves the old files
      * where they are.
      */
-    fun install(dir: File, source: Source, timeoutMs: Int = 30_000): Boolean {
-        val files = fetch(source, timeoutMs)
+    fun install(
+        dir: File,
+        source: Source,
+        timeoutMs: Int = 30_000,
+        onProgress: (name: String, read: Long, total: Long) -> Unit = { _, _, _ -> },
+    ): Boolean {
+        val files = fetch(source, timeoutMs, onProgress)
         val changed = !same(dir, "geoip.dat", files.geoip) || !same(dir, "geosite.dat", files.geosite)
         if (!changed) return false
         dir.mkdirs()
@@ -212,7 +225,11 @@ object Geo {
     fun sha256(data: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
 
-    private fun get(url: String, timeoutMs: Int): ByteArray {
+    private fun get(
+        url: String,
+        timeoutMs: Int,
+        onProgress: (read: Long, total: Long) -> Unit,
+    ): ByteArray {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = timeoutMs
             readTimeout = timeoutMs
@@ -222,7 +239,20 @@ object Geo {
         try {
             val code = connection.responseCode
             if (code !in 200..299) throw IOException("HTTP $code: $url")
-            return connection.inputStream.use { it.readBytes() }
+            val total = connection.contentLengthLong
+            val out = java.io.ByteArrayOutputStream(if (total in 1..Int.MAX_VALUE) total.toInt() else 1 shl 20)
+            val buffer = ByteArray(64 * 1024)
+            connection.inputStream.use { input ->
+                var read = 0L
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    out.write(buffer, 0, n)
+                    read += n
+                    onProgress(read, total)
+                }
+            }
+            return out.toByteArray()
         } finally {
             connection.disconnect()
         }

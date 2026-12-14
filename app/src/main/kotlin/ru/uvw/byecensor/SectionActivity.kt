@@ -550,13 +550,23 @@ class SectionActivity : AppCompatActivity() {
             .show()
     }
 
-    /** Fetch the pair for the chosen source right away, with a spinner while it runs. */
+    /** Fetch the pair for the chosen source right away, with a progress bar while it runs. */
     private fun downloadGeo(source: Geo.Source) {
+        val state = Ui.line(this, "начинаю…")
+        val bar = android.widget.ProgressBar(
+            this, null, android.R.attr.progressBarStyleHorizontal,
+        ).apply {
+            max = 1000
+            isIndeterminate = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+        }
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(18), dp(24), dp(18))
-            addView(android.widget.ProgressBar(this@SectionActivity).apply { isIndeterminate = true })
-            addView(Ui.line(this@SectionActivity, "скачиваю geoip.dat и geosite.dat…"))
+            addView(bar)
+            addView(state)
         }
         val dialog = AlertDialog.Builder(this)
             .setTitle(source.title)
@@ -564,17 +574,37 @@ class SectionActivity : AppCompatActivity() {
             .setCancelable(false)
             .create()
         dialog.show()
+        ProxyService.State.log("геоданные: скачиваю ${source.title}")
         Thread {
-            val result = runCatching { Geo.install(Geo.dir(filesDir), source) }
+            val started = System.currentTimeMillis()
+            val result = runCatching {
+                Geo.install(Geo.dir(filesDir), source) { name, read, total ->
+                    runOnUiThread {
+                        if (total > 0) {
+                            bar.isIndeterminate = false
+                            bar.progress = ((read * 1000) / total).toInt()
+                            state.text = "$name: ${read / 1024} из ${total / 1024} КБ"
+                        } else {
+                            state.text = "$name: ${read / 1024} КБ"
+                        }
+                    }
+                }
+            }
             runOnUiThread {
                 dialog.dismiss()
                 result.onSuccess { changed ->
                     store.geoSource = source.key
                     store.geoCheckedAt = System.currentTimeMillis()
                     store.configDirty = true
+                    ProxyService.State.log(
+                        "геоданные: ${source.title} — " +
+                            (if (changed) "скачано" else "без изменений") +
+                            ", ${System.currentTimeMillis() - started} мс",
+                    )
                     render()
                     toast(if (changed) "геофайлы скачаны" else "геофайлы уже актуальны")
                 }.onFailure {
+                    ProxyService.State.log("геоданные: не скачалось — ${it.message}")
                     toast("не скачалось: ${it.message}")
                 }
             }
