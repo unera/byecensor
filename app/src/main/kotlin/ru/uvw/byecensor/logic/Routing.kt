@@ -110,11 +110,10 @@ object Routing {
     fun invalid(values: List<String>, geoip: Set<String>, geosite: Set<String>): Set<String> {
         val broken = rejected(values).toSet()
         val missing = Geo.missing(values, geoip, geosite).map { it.entry }.toSet()
-        // A leading dot is the way the old rule lists were written and the way xray's domain
-        // matcher does not read it: ".ru" matches nothing (the char before the suffix is a dot, not
-        // a label boundary), while "ru" matches ru and every *.ru. Say so in the screen.
-        val dotted = values.map { it.trim() }.filter { it.startsWith(".") }.toSet()
-        return values.map { it.trim() }.filter { it in broken || it in missing || it in dotted }.toSet()
+        // No leading-dot rule here: the router parses a plain domain entry as Domain_Substr
+        // (substring), so ".ru" is a valid and useful pattern — it matches "…ru" and nothing else,
+        // while a bare "ru" also matches "rutracker.org".
+        return values.map { it.trim() }.filter { it in broken || it in missing }.toSet()
     }
 
     /** Split one list into what the kernel wants: names and addresses are different fields. */

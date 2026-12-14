@@ -87,7 +87,8 @@ class GeoTest {
             setOf("CN"),
         )
         assertEquals(setOf("geosite:ru", "999.1.1.1"), invalid)
-        assertEquals(setOf(".ru"), Routing.invalid(listOf(".ru", "ru", "habr.com"), emptySet(), emptySet()))
+        // a leading dot is fine: plain entries are substring matches in the router
+        assertEquals(emptySet<String>(), Routing.invalid(listOf(".ru", "ru", "habr.com"), emptySet(), emptySet()))
     }
 
     @Test
