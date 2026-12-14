@@ -1,5 +1,5 @@
 #!/bin/sh
-# Put the Xray kernel and its geo data where the build expects them.
+# Put the Xray kernel where the build expects it.
 #
 # The binary ships as libxray.so on purpose: since Android 10 an app may not execute a file from
 # its own data directory, and the native library directory is the one place it may run from.
@@ -12,9 +12,7 @@ done
 VERSION="${XRAY_VERSION:-v26.11.9}"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 TARGET="$HERE/app/src/main/jniLibs/arm64-v8a"
-ASSETS="$HERE/app/src/main/assets"
-
-mkdir -p "$TARGET" "$ASSETS"
+mkdir -p "$TARGET"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -32,6 +30,5 @@ unzip -q -o "$WORK/xray.zip" -d "$WORK"
 
 cp "$WORK/xray" "$TARGET/libxray.so"
 chmod +x "$TARGET/libxray.so"
-cp "$WORK/geoip.dat" "$WORK/geosite.dat" "$ASSETS/"
 
-echo "ready: $TARGET/libxray.so, $ASSETS/geoip.dat, $ASSETS/geosite.dat"
+echo "ready: $TARGET/libxray.so"

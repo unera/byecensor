@@ -60,6 +60,7 @@ object Routing {
      */
     fun rejected(values: List<String>): List<String> = values.map { it.trim() }
         .filter { it.isNotBlank() }
+        .filter { !Geo.isEntry(it) }
         .filter { it.contains(':') || IPV4_LIKE.matches(it) }
         .filter { !isAddress(it) }
         .distinct()
@@ -106,6 +107,12 @@ object Routing {
         val broken = rejected(values).toSet()
         for (value in values.map { it.trim() }.filter { it.isNotBlank() }.distinct()) {
             if (value in broken) continue
+            val geo = Geo.entry(value)
+            if (geo != null) {
+                // the kernel reads geoip: from the ip field and geosite: from the domain field
+                if (geo.first == "geoip") addresses.add(value) else names.add(value)
+                continue
+            }
             if (isAddress(value)) addresses.add(value) else names.add(value)
         }
         return names to addresses
@@ -152,6 +159,7 @@ object Routing {
         val builder = StringBuilder()
         builder.appendLine("# Маршруты Bye, Censor!")
         builder.appendLine("# Домены и IP-адреса можно писать вперемешку, подсети тоже: 10.0.0.0/8")
+        builder.appendLine("# geoip:ru и geosite:ru — категории из файла геоданных (включается в настройках)")
         builder.appendLine("# «vpn» важнее «direct»: что попало в оба списка, пойдёт через сервер")
         builder.appendLine()
         builder.appendLine("direct:")

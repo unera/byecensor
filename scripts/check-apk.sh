@@ -35,11 +35,9 @@ unzip -l "$APK" 2>/dev/null | grep -q 'lib/arm64-v8a/libmieru.so' \
 unzip -l "$APK" 2>/dev/null | grep -q 'lib/arm64-v8a/libfdpass.so' \
   || fail "в APK нет lib/arm64-v8a/libfdpass.so — собрано без scripts/build-fdpass.sh"
 
-# 2. Гео-данные: без них Xray поднимается, но правила direct/proxy не работают.
-for asset in geoip.dat geosite.dat; do
-  unzip -l "$APK" 2>/dev/null | grep -q "assets/$asset" \
-    || fail "в APK нет assets/$asset"
-done
+# 1г. Клиент naive. Так же обязателен, как mieru: без него профиль naive молча не работает.
+unzip -l "$APK" 2>/dev/null | grep -q 'lib/arm64-v8a/libnaive.so' \
+  || fail "в APK нет lib/arm64-v8a/libnaive.so — собрано без scripts/fetch-naive.sh или make naive"
 
 # 3. Объём: с ядром и клиентом mieru APK весит около 38 МБ, без ядра — около 6. Ловим и
 #    случай, когда бинарь есть, но пустой (оборванная закачка).
@@ -62,4 +60,4 @@ else
   echo "название:   (нет aapt2 — пропускаю)"
 fi
 
-echo "ок: ядро, гео-данные и объём на месте"
+echo "ок: ядро и клиенты на месте"

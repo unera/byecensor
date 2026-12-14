@@ -36,6 +36,10 @@ VPN icon those apps check for. Banks and government services will refuse to work
   loopback SOCKS door, with the routing untouched;
 - two domain lists decide the route: "direct" (always bypass the server) and "always through the
   server" (wins over the first one, so `ru` direct plus `2ip.ru` proxied works as written);
+- optionally downloads geoip.dat/geosite.dat from one of three sources (Loyalsoldier, runetfreedom,
+  Iran-v2ray-rules) chosen on the routing screen — then `geoip:ru` and `geosite:ru` work in the
+  lists. The files are refreshed daily, a changed checksum restarts the kernel, and a category the
+  files do not carry is dropped with a line in the journal instead of stopping the start;
 - a quick settings tile switches between "through the server" and "direct";
 - the three checks — server, proxy, speed — live in one button's menu, next to a "vpn mode" switch
   that turns the app into a real VPN when the whole phone is to be carried, not just the apps that

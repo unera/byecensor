@@ -18,6 +18,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import ru.uvw.byecensor.logic.Config
+import ru.uvw.byecensor.logic.Geo
 import ru.uvw.byecensor.logic.Autostart
 import ru.uvw.byecensor.logic.Probe
 import ru.uvw.byecensor.logic.Routing
@@ -497,7 +498,8 @@ class SectionActivity : AppCompatActivity() {
         root.addView(Ui.button(this, "Импортировать из буфера") { importRoutingFromClipboard() })
         root.addView(Ui.line(this,
             "Файл — обычный YAML: секции direct и vpn, домены и IP-адреса вперемешку, " +
-                "подсети тоже. Экспорт сразу предлагает, куда его отправить").apply {
+                "подсети тоже; с выбранным файлом геоданных — geoip:ru и geosite:ru. " +
+                "Экспорт сразу предлагает, куда его отправить").apply {
             setPadding(dp(28), 0, dp(28), dp(8))
         })
         domainSection(
@@ -514,6 +516,69 @@ class SectionActivity : AppCompatActivity() {
             onForget = { value -> store.proxyDomains = store.proxyDomains - value; store.configDirty = true },
             onAdd = { value -> store.proxyDomains = store.proxyDomains + value; store.configDirty = true },
         )
+        // Geo files are an optional download: without a chosen source there is nothing to read,
+        // and a geoip:/geosite: entry in the lists is simply dropped at start with a line in the log.
+        geoSection()
+    }
+
+    /** The geo-data selector: which source the files come from, or none at all. */
+    private fun geoSection() {
+        val current = Geo.source(store.geoSource)
+        val card = Ui.card(this)
+        card.addView(Ui.title(this, "Использовать файл геоданных"))
+        card.addView(Ui.line(this, current?.title ?: "не использовать"))
+        card.addView(Ui.line(this,
+            "geoip:… и geosite:… в списках работают, только когда файл выбран и скачан. " +
+                "Файл перекачивается раз в сутки; новый файл перезапускает ядро"))
+        card.setOnClickListener { pickGeoSource() }
+        root.addView(card)
+    }
+
+    private fun pickGeoSource() {
+        val labels = listOf("не использовать") + Geo.SOURCES.map { it.title }
+        AlertDialog.Builder(this)
+            .setTitle("Использовать файл геоданных")
+            .setItems(labels.toTypedArray()) { _, which ->
+                if (which == 0) {
+                    store.geoSource = ""
+                    store.configDirty = true
+                    render()
+                } else {
+                    downloadGeo(Geo.SOURCES[which - 1])
+                }
+            }
+            .show()
+    }
+
+    /** Fetch the pair for the chosen source right away, with a spinner while it runs. */
+    private fun downloadGeo(source: Geo.Source) {
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(18), dp(24), dp(18))
+            addView(android.widget.ProgressBar(this@SectionActivity).apply { isIndeterminate = true })
+            addView(Ui.line(this@SectionActivity, "скачиваю geoip.dat и geosite.dat…"))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(source.title)
+            .setView(body)
+            .setCancelable(false)
+            .create()
+        dialog.show()
+        Thread {
+            val result = runCatching { Geo.install(Geo.dir(filesDir), source) }
+            runOnUiThread {
+                dialog.dismiss()
+                result.onSuccess { changed ->
+                    store.geoSource = source.key
+                    store.geoCheckedAt = System.currentTimeMillis()
+                    store.configDirty = true
+                    render()
+                    toast(if (changed) "геофайлы скачаны" else "геофайлы уже актуальны")
+                }.onFailure {
+                    toast("не скачалось: ${it.message}")
+                }
+            }
+        }.apply { isDaemon = true }.start()
     }
 
     /**

@@ -35,7 +35,9 @@ object Updater {
         ;
 
         companion object {
-            val DEFAULT = DAILY
+            // Off by default: a self-update downloads an APK from outside the store, and that
+            // is something a person turns on deliberately, not something that happens daily.
+            val DEFAULT = NEVER
             fun of(key: String?): Interval = entries.firstOrNull { it.key == key } ?: DEFAULT
         }
     }

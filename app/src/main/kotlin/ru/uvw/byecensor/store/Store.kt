@@ -296,6 +296,21 @@ class Store(context: Context) {
         prefs.getString(key, null)?.split("\n")?.map { it.trim() }?.filter { it.isNotBlank() }
             ?: emptyList()
 
+    /**
+     * Which source the geo files came from, by [ru.uvw.byecensor.logic.Geo.Source.key].
+     *
+     * Empty means "not used": no geo files are read, and a `geoip:`/`geosite:` entry in the
+     * routing lists is dropped with a line in the journal instead of killing the kernel.
+     */
+    var geoSource: String
+        get() = prefs.getString("geo-source", "").orEmpty()
+        set(value) = prefs.edit().putString("geo-source", value.trim()).apply()
+
+    /** When the geo files were last checked (or downloaded), in milliseconds since epoch. */
+    var geoCheckedAt: Long
+        get() = prefs.getLong("geo-checked-at", 0L)
+        set(value) = prefs.edit().putLong("geo-checked-at", value).apply()
+
     private fun writeDomains (key: String, value: List<String>) {
         prefs.edit()
             .putString(key, value.map { it.trim() }.filter { it.isNotBlank() }.joinToString("\n"))

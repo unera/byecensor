@@ -14,6 +14,7 @@ import android.os.IBinder
 import org.json.JSONArray
 import org.json.JSONObject
 import ru.uvw.byecensor.logic.Config
+import ru.uvw.byecensor.logic.Geo
 import ru.uvw.byecensor.logic.Mieru
 import ru.uvw.byecensor.logic.Probe
 import ru.uvw.byecensor.logic.Server
@@ -187,6 +188,7 @@ class ProxyService : Service() {
             watchHealth()
             watchTraffic()
             watchKeepAlive()
+            watchGeo()
             runCatching { JournalServer.start(this, Store(this).journalPort) }
         }
         started.onFailure { fail(it.message ?: "ядро не запустилось") }
@@ -221,6 +223,9 @@ class ProxyService : Service() {
     private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
     /** Whether the watchdog cycle is running; it lives on the scheduler, not on a thread of its own. */
     private val healthStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** The geo files watcher runs once per service start; the download is one at a time. */
+    private val geoStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val geoBusy = java.util.concurrent.atomic.AtomicBoolean(false)
     /** Bumped when a verification is cancelled by a success; stale probes then do nothing. */
     private val healthToken = java.util.concurrent.atomic.AtomicInteger(0)
     /** When the kernel was last restarted because the network changed. */
@@ -543,9 +548,12 @@ class ProxyService : Service() {
         val ownIps = (preparedMieru?.let { Mieru.addresses(it).second } ?: emptyList()) +
             naiveOwnAddress(server, viaServer).second
         val (certFile, keyFile) = waCertificate()
+        // Geo categories the files actually contain: an unknown one would stop the kernel from
+        // starting at all, so the rule is dropped and the journal says which one it was.
+        val (directRoutes, proxyRoutes) = checkedRoutes(store)
         val config = Config.build(
             server, FrontPort.kernelPort(store.port), store.user, store.password,
-            store.directDomains, store.proxyDomains, viaServer,
+            directRoutes, proxyRoutes, viaServer,
             if (store.httpPort > 0) FrontPort.kernelPort(store.httpPort) else 0,
             store.waChatPort, store.waMediaPort, certFile, keyFile, store.muxEnabled,
             Traffic.API_PORT, uplinkPort, tunFd >= 0, ownDomains, ownIps,
@@ -743,6 +751,70 @@ class ProxyService : Service() {
     }
 
     /**
+     * Routing lists ready for the kernel.
+     *
+     * `geoip:xx` and `geosite:xx` names a category inside the geo files; an unknown category makes
+     * the kernel refuse the whole config. Each such entry is checked against the files first, and
+     * one that is not there — a typo, a wrong prefix, or the geo files were never downloaded — is
+     * dropped with a line in the journal, so the rest of the routing still starts.
+     */
+    private fun checkedRoutes(store: Store): Pair<List<String>, List<String>> {
+        val dir = Geo.dir(filesDir)
+        val enabled = store.geoSource.isNotBlank()
+        val geoip = if (enabled) Geo.codes(File(dir, "geoip.dat")) else emptySet()
+        val geosite = if (enabled) Geo.codes(File(dir, "geosite.dat")) else emptySet()
+        fun check(values: List<String>): List<String> = values.filter { value ->
+            val (kind, code) = Geo.entry(value) ?: return@filter true
+            val known = if (kind == "geoip") geoip else geosite
+            if (code in known) return@filter true
+            State.log("маршрутизация: ${value.trim()} не найдено в геофайлах — правило пропущено")
+            false
+        }
+        return check(store.directDomains) to check(store.proxyDomains)
+    }
+
+    /**
+     * Look at the geo files once an hour; a day after the last check download them again.
+     *
+     * The download runs on its own thread: it is tens of megabytes and the scheduler it is called
+     * from also runs the tunnel watchdog. A download that finds the same checksum is silence; one
+     * that finds a new file restarts the kernel so it reads the new categories.
+     */
+    private fun watchGeo() {
+        if (!geoStarted.compareAndSet(false, true)) return
+        scheduler.schedule({ geoCycle() }, GEO_CHECK_DELAY, java.util.concurrent.TimeUnit.SECONDS)
+    }
+
+    private fun geoCycle() {
+        if (kernel == null) {
+            geoStarted.set(false)
+            return
+        }
+        val store = Store(this)
+        val source = Geo.source(store.geoSource)
+        val due = source != null &&
+            System.currentTimeMillis() - store.geoCheckedAt >= GEO_CHECK_INTERVAL
+        if (due && geoBusy.compareAndSet(false, true)) {
+            val app = applicationContext
+            Thread {
+                try {
+                    val changed = Geo.install(Geo.dir(filesDir), source!!)
+                    Store(app).geoCheckedAt = System.currentTimeMillis()
+                    if (changed) {
+                        State.event("геоданные: файл обновился — перезапускаю ядро")
+                        runCatching { rebuilds.execute { replaceKernel() } }
+                    }
+                } catch (error: Throwable) {
+                    State.log("геоданные: не скачалось — ${error.message}")
+                } finally {
+                    geoBusy.set(false)
+                }
+            }.apply { isDaemon = true }.start()
+        }
+        scheduler.schedule({ geoCycle() }, GEO_CYCLE_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+    }
+
+    /**
      * Keep the interface alive from the service, not from the screen.
      *
      * A VPN that exists only while somebody is looking at the app is not a VPN: the screen's own
@@ -772,7 +844,7 @@ class ProxyService : Service() {
         trafficThread = Thread {
             val store = Store(this)
             val binary = File(applicationInfo.nativeLibraryDir, "libxray.so")
-            val assets = File(filesDir, "assets")
+            val assets = Geo.dir(filesDir)
             while (kernel != null) {
                 Thread.sleep(TRAFFIC_TICK_MS)
                 if (kernel == null) break
@@ -821,13 +893,9 @@ class ProxyService : Service() {
     private fun startKernel(config: String, tunFd: Int = -1): Unit {
         val binary = File(applicationInfo.nativeLibraryDir, "libxray.so")
         require(binary.exists()) { "в приложении нет ядра (libxray.so)" }
-        val assets = File(filesDir, "assets").apply { mkdirs() }
-        for (name in listOf("geoip.dat", "geosite.dat")) {
-            val target = File(assets, name)
-            if (!target.exists()) {
-                assetsFromApk(name, target)
-            }
-        }
+        // geo data lives in filesDir/geo and only when the person chose a source for it; the
+        // kernel reads XRAY_LOCATION_ASSET and gets whatever is there (possibly nothing)
+        val assets = Geo.dir(filesDir).apply { mkdirs() }
         val configFile = File(filesDir, "config.json").apply { writeText(config) }
         // From here on the running kernel matches the stored settings, so any "the settings
         // changed" flag is answered — including the one set while the app was not running at all.
@@ -994,10 +1062,6 @@ class ProxyService : Service() {
                 }
             }
         }
-    }
-
-    private fun assetsFromApk(name: String, target: File) {
-        assets.open(name).use { input -> target.outputStream().use { input.copyTo(it) } }
     }
 
     private fun holdWakeLock() {
@@ -1260,6 +1324,10 @@ class ProxyService : Service() {
     companion object {
         /** Watchdog: idle interval, verification offsets and their total, probe timeout. */
         private const val IDLE_INTERVAL = 30L
+        /** Geo files: first look after the kernel is up, then every hour, download once a day. */
+        private const val GEO_CHECK_DELAY = 20L
+        private const val GEO_CYCLE_SECONDS = 3600L
+        private const val GEO_CHECK_INTERVAL = 24L * 60L * 60L * 1000L
         private val VERIFY_DELAYS = longArrayOf(5, 15, 25)
         private const val VERIFY_TOTAL = 35L
         /** A long chain answers in four seconds; timing it out at three was a false alarm. */
@@ -1298,7 +1366,7 @@ class ProxyService : Service() {
                         Store(app),
                         Traffic.query(
                             File(app.applicationInfo.nativeLibraryDir, "libxray.so"),
-                            File(app.filesDir, "assets"),
+                            Geo.dir(app.filesDir),
                         ) ?: return@synchronized,
                     )
                 }
