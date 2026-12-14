@@ -54,6 +54,8 @@ class SettingsActivity : AppCompatActivity() {
             })
         })
 
+        languageSection(root)
+
         // the switch that a person looks for first, kept on the menu itself
         val autostart = Ui.card(this)
         autostart.addView(Ui.title(this, tr("Соединяться при старте")))
@@ -76,7 +78,6 @@ class SettingsActivity : AppCompatActivity() {
         }
         root.addView(autostart)
 
-        languageSection(root)
         root.addView(section(tr("Автоматическое обновление программы"), updateSummary(), "update"))
         root.addView(section(tr("Параметры подключения"), "${store.port} · ${store.user}", "params"))
         val direct = store.directDomains.size
