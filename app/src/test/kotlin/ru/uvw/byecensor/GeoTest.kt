@@ -89,6 +89,9 @@ class GeoTest {
         assertEquals(setOf("geosite:ru", "999.1.1.1"), invalid)
         // a leading dot is fine: plain entries are substring matches in the router
         assertEquals(emptySet<String>(), Routing.invalid(listOf(".ru", "ru", "habr.com"), emptySet(), emptySet()))
+        // a prefixed domain rule is a name, not a broken address
+        assertEquals(emptySet<String>(), Routing.invalid(listOf("domain:ru", "full:rutracker.org"), emptySet(), emptySet()))
+        assertEquals(listOf("domain:ru", "habr.com"), Routing.split(listOf("domain:ru", "habr.com")).first)
     }
 
     @Test

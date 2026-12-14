@@ -33,6 +33,13 @@ object Routing {
 
     private val IPV4_LIKE = Regex("""^\d{1,3}(\.\d{1,3}){3}(/\d{1,3})?$""")
 
+    /** Prefixes xray's domain matcher understands; such an entry is a name, never an address. */
+    private val DOMAIN_PREFIXES = listOf(
+        "domain:", "full:", "keyword:", "regexp:", "dotless:", "geosite:", "ext:", "ext-domain:", "ext-site:",
+    )
+
+    fun isDomainRule(value: String): Boolean = DOMAIN_PREFIXES.any { value.startsWith(it) }
+
     /**
      * True when the entry is a valid address or subnet.
      *
@@ -61,6 +68,7 @@ object Routing {
     fun rejected(values: List<String>): List<String> = values.map { it.trim() }
         .filter { it.isNotBlank() }
         .filter { !Geo.isEntry(it) }
+        .filter { !isDomainRule(it) }
         .filter { it.contains(':') || IPV4_LIKE.matches(it) }
         .filter { !isAddress(it) }
         .distinct()
@@ -127,6 +135,10 @@ object Routing {
             if (geo != null) {
                 // the kernel reads geoip: from the ip field and geosite: from the domain field
                 if (geo.first == "geoip") addresses.add(value) else names.add(value)
+                continue
+            }
+            if (isDomainRule(value)) {
+                names.add(value)
                 continue
             }
             if (isAddress(value)) addresses.add(value) else names.add(value)
