@@ -70,6 +70,8 @@ object Config {
         tun: Boolean = false,
         directDomains2: List<String> = emptyList(),
         directIps: List<String> = emptyList(),
+        uplinkUser: String = "",
+        uplinkPass: String = "",
     ): JSONObject {
         require(port in 1024..65535) { tr("порт должен быть от 1024 до 65535") }
         require(user.isNotBlank()) { tr("нужен логин SOCKS: без него к прокси подключится кто угодно") }
@@ -168,7 +170,7 @@ object Config {
 
         val outbounds = JSONArray()
         if (server != null && viaServer) {
-            outbounds.put(uplink(server, mux, uplinkPort))
+            outbounds.put(uplink(server, mux, uplinkPort, uplinkUser, uplinkPass))
         }
         outbounds.put(JSONObject().put("tag", "direct").put("protocol", "freedom"))
         outbounds.put(JSONObject().put("tag", "block").put("protocol", "blackhole"))
@@ -297,19 +299,31 @@ object Config {
      * Same tag either way, because for everything above it — the routing rules, the domain lists,
      * the WhatsApp doors — it is the same thing: where traffic goes when it is not direct.
      */
-    private fun uplink(server: Server, mux: Boolean, uplinkPort: Int): JSONObject {
+    private fun uplink(
+        server: Server,
+        mux: Boolean,
+        uplinkPort: Int,
+        uplinkUser: String = "",
+        uplinkPass: String = "",
+    ): JSONObject {
         if (server.protocol != Server.MIERU && server.protocol != Server.NAIVE) {
             return server.outbound(mux)
         }
         require(uplinkPort in 1024..65535) {
             tr("нужен локальный порт клиента (mieru/naive): без него трафику некуда идти")
         }
+        val door = JSONObject().put("address", LISTEN).put("port", uplinkPort)
+        if (uplinkUser.isNotBlank() && uplinkPass.isNotBlank()) {
+            // the local client's SOCKS door is password-protected: any app on the phone could
+            // otherwise use it directly, past our auth, routing and counters
+            door.put("users", JSONArray().put(
+                JSONObject().put("user", uplinkUser).put("pass", uplinkPass),
+            ))
+        }
         return JSONObject()
             .put("tag", "proxy")
             .put("protocol", "socks")
-            .put("settings", JSONObject().put("servers", JSONArray().put(
-                JSONObject().put("address", LISTEN).put("port", uplinkPort),
-            )))
+            .put("settings", JSONObject().put("servers", JSONArray().put(door)))
             // the client is a process on this phone: nothing to negotiate, no TLS to hide behind
             .put("streamSettings", JSONObject().put("network", "tcp").put("security", "none"))
     }

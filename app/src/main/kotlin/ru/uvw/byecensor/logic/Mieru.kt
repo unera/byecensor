@@ -35,17 +35,29 @@ object Mieru {
      *
      * @param socksPort the door xray dials; @param rpcPort the one mieru insists on having.
      */
-    fun clientConfig(profile: JSONObject, socksPort: Int, rpcPort: Int): JSONObject {
+    fun clientConfig(
+        profile: JSONObject,
+        socksPort: Int,
+        rpcPort: Int,
+        user: String = "",
+        password: String = "",
+    ): JSONObject {
         val normalized = normalize(profile)
         if (normalized.optString("profileName").isBlank()) {
             normalized.put("profileName", "default")
         }
-        return JSONObject()
+        val config = JSONObject()
             .put("profiles", JSONArray().put(normalized))
             .put("activeProfile", normalized.optString("profileName"))
             .put("rpcPort", rpcPort)
             .put("socks5Port", socksPort)
             .put("loggingLevel", "WARN")
+        if (user.isNotBlank() && password.isNotBlank()) {
+            config.put("socks5Authentication", JSONArray().put(
+                JSONObject().put("user", user).put("password", password),
+            ))
+        }
+        return config
     }
 
     /**

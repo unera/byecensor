@@ -1,0 +1,1 @@
+Local SOCKS doors of mieru/naive clients are password-protected (fresh password per start).

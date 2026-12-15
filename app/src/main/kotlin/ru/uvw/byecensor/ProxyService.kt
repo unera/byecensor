@@ -520,10 +520,13 @@ class ProxyService : Service() {
                 State.log(tr("mieru: профиль готов, домены={} адреса={}", domains, literals))
             }
         }
-        // the local client comes up first: the kernel's outbound is pointed at the door it opens
+        // the local client comes up first: the kernel's outbound is pointed at the door it opens.
+        // The door is password-protected with a fresh password per start: loopback TCP is open to
+        // every app on the phone, and without it another app could use the client directly.
+        val (doorUser, doorPass) = localDoorCredentials()
         var uplinkPort = when {
-            preparedMieru != null -> startMieru(server!!, preparedMieru)
-            viaServer && server != null && server.protocol == Server.NAIVE -> startNaive(server)
+            preparedMieru != null -> startMieru(server!!, preparedMieru, doorUser, doorPass)
+            viaServer && server != null && server.protocol == Server.NAIVE -> startNaive(server, doorUser, doorPass)
             else -> 0
         }
         // A client that did not open its door (usually because the name did not resolve in the
@@ -559,6 +562,7 @@ class ProxyService : Service() {
             if (store.httpPort > 0) FrontPort.kernelPort(store.httpPort) else 0,
             store.waChatPort, store.waMediaPort, certFile, keyFile, store.muxEnabled,
             Traffic.API_PORT, uplinkPort, tunFd >= 0, ownDomains, ownIps,
+            doorUser, doorPass,
         )
         State.totalUp = store.trafficUp
         State.totalDown = store.trafficDown
@@ -573,14 +577,22 @@ class ProxyService : Service() {
      * profile the person pasted, with the two loopback ports replaced by ours — a profile that
      * came out of `mieru export config` carries doors of its own, and xray is pointed at this one.
      */
-    private fun startMieru(server: Server, profile: JSONObject): Int {
+    /** A fresh username/password for the loopback SOCKS door of the local mieru/naive client. */
+    private fun localDoorCredentials(): Pair<String, String> {
+        val bytes = ByteArray(16)
+        java.security.SecureRandom().nextBytes(bytes)
+        val password = bytes.joinToString("") { "%02x".format(it) }
+        return "byecensor" to password
+    }
+
+    private fun startMieru(server: Server, profile: JSONObject, user: String, password: String): Int {
         val binary = File(applicationInfo.nativeLibraryDir, "libmieru.so")
         require(binary.exists()) { tr("в приложении нет клиента mieru (libmieru.so)") }
         stopMieru()
         val (socksPort, rpcPort) = mieruPorts(Store(this).port)
         val cache = File(filesDir, "mieru-cache").apply { mkdirs() }
         val configFile = File(filesDir, "mieru.json")
-            .apply { writeText(mieruConfig(profile, socksPort, rpcPort).toString()) }
+            .apply { writeText(mieruConfig(profile, socksPort, rpcPort, user, password).toString()) }
         val builder = ProcessBuilder(binary.absolutePath, "run")
         // mieru has no default paths on Android: without HOME it cannot even open its log file,
         // and the profile has to be handed over by path, not by a subcommand
@@ -636,8 +648,13 @@ class ProxyService : Service() {
     }
 
     /** The JSON the mieru client reads: the prepared profile, plus the doors xray and we use. */
-    private fun mieruConfig(profile: JSONObject, socksPort: Int, rpcPort: Int): JSONObject =
-        Mieru.clientConfig(profile, socksPort, rpcPort)
+    private fun mieruConfig(
+        profile: JSONObject,
+        socksPort: Int,
+        rpcPort: Int,
+        user: String,
+        password: String,
+    ): JSONObject = Mieru.clientConfig(profile, socksPort, rpcPort, user, password)
 
     private fun stopMieru() {
         mieru?.let { proc ->
@@ -672,13 +689,13 @@ class ProxyService : Service() {
      * directory because Android 10+ refuses executables in the data directory), xray's uplink
      * points at the loopback door it opens, and the routing works unchanged.
      */
-    private fun startNaive(server: Server): Int {
+    private fun startNaive(server: Server, user: String, password: String): Int {
         val binary = File(applicationInfo.nativeLibraryDir, "libnaive.so")
         require(binary.exists()) { tr("в приложении нет клиента naive (libnaive.so)") }
         stopNaive()
         val socksPort = naiveSocksPort(Store(this).port)
         val configFile = File(filesDir, "naive.json")
-            .apply { writeText(naiveConfig(server, socksPort).toString()) }
+            .apply { writeText(naiveConfig(server, socksPort, user, password).toString()) }
         val builder = ProcessBuilder(binary.absolutePath, configFile.absolutePath)
         // naive reads its config from the file named on the command line; HOME and TZ for the same
         // reasons as mieru: without a profile directory it cannot start, and its log would be UTC
@@ -730,12 +747,17 @@ class ProxyService : Service() {
     }
 
     /** The JSON the naive client reads: its SOCKS door on loopback and the URL of the server. */
-    private fun naiveConfig(server: Server, socksPort: Int): JSONObject {
+    private fun naiveConfig(server: Server, socksPort: Int, user: String, password: String): JSONObject {
         val scheme = if (server.transport == "quic") "quic" else "https"
         val auth = encodeUserInfo(server.user) + ":" + encodeUserInfo(server.secret)
         val host = if (server.host.contains(':')) "[${server.host}]" else server.host
+        val listenAuth = if (user.isNotBlank() && password.isNotBlank()) {
+            encodeUserInfo(user) + ":" + encodeUserInfo(password) + "@"
+        } else {
+            ""
+        }
         return JSONObject()
-            .put("listen", "socks://${Config.LISTEN}:$socksPort")
+            .put("listen", "socks://${listenAuth}${Config.LISTEN}:$socksPort")
             .put("proxy", "$scheme://$auth@$host:${server.port}")
             .put("log", "")
     }

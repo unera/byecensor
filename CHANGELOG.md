@@ -2,6 +2,12 @@
 
 Releases are tagged `vX.Y.Z`. Entries here are the source of the GitHub release notes.
 
+## 0.34.4
+
+- Local SOCKS doors of the mieru and naive clients are password-protected: a fresh random
+  password per start is written into the client config and into xray's uplink, so another app
+  on the phone can no longer use those loopback ports directly.
+
 ## 0.34.3
 
 - Journal screen: a "test" button runs server / proxy (with exit IP) / speed checks for every
