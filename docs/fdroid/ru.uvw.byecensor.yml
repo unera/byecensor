@@ -39,10 +39,11 @@ Builds:
       - third_party/naiveproxy/src/third_party/zstd/src/tests/dict-files
       - third_party/naiveproxy/src/third_party/zstd/src/tests/golden-compression
       - third_party/naiveproxy/src/third_party/zstd/src/tests/golden-dictionaries
+      - third_party/naiveproxy/src/build/android/tests/symbolize
+      - third_party/naiveproxy/src/build/android/stacktrace/java_deobfuscate_java.jar
     build:
       - sdkmanager "ndk;29.0.14206865"
-      - ANDROID_HOME=$$SDK$$ ANDROID_NDK_HOME=$$SDK$$/ndk/29.0.14206865 make 
-        libs
+      - ANDROID_HOME=$$SDK$$ ANDROID_NDK_HOME=$$SDK$$/ndk/29.0.14206865 make libs
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9.]+$
