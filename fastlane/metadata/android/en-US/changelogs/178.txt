@@ -1,0 +1,1 @@
+QUIC test: main menu item and journal per-connection line; checks UDP/443 through the proxy.

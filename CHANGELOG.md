@@ -2,6 +2,12 @@
 
 Releases are tagged `vX.Y.Z`. Entries here are the source of the GitHub release notes.
 
+## 0.34.6
+
+- QUIC check: a new item in the main test menu (and a line in the journal's per-connection test)
+  opens SOCKS5 UDP ASSOCIATE through the local proxy, sends a QUIC Version Negotiation probe to
+  1.1.1.1:443 / 8.8.8.8:443 and reports whether UDP/443 really passes.
+
 ## 0.34.5
 
 - Mux on plain VLESS/VMess is actually enabled now (`concurrency: 8` instead of the negative value

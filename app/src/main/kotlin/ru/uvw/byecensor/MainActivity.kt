@@ -1002,6 +1002,40 @@ class MainActivity : AppCompatActivity() {
         }.apply { isDaemon = true }.start()
     }
 
+    /** Does UDP/443 (QUIC) make it through the tunnel to a real QUIC server. */
+    private fun testQuic() {
+        if (!ProxyService.State.ready) {
+            result.text = tr("прокси ещё поднимается — нажми через пару секунд")
+            return
+        }
+        pending(tr("проверяю QUIC (UDP/443)…"))
+        setProbesBusy(true)
+        val run = startProbeRun()
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            if (finishProbeRun(run)) {
+                showResult(Probe.Result(false, tr("проверка не уложилась: ") + Probe.stage.ifBlank { tr("неизвестный шаг") }))
+            }
+        }, 20_000)
+        Thread {
+            if (!proxyAnswers()) {
+                runOnUiThread {
+                    if (finishProbeRun(run)) {
+                        showResult(Probe.Result(false, tr("прокси на {} не отвечает — смотри журнал", store.port)))
+                    }
+                }
+                return@Thread
+            }
+            val answer = try {
+                Probe.quic(store.port, store.user, store.password)
+            } catch (error: Throwable) {
+                Probe.Result(false, tr("проверка сорвалась: ") + (error.message ?: error.javaClass.simpleName))
+            }
+            runOnUiThread {
+                if (finishProbeRun(run)) showResult(answer)
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
     private fun showResult(answer: Probe.Result) {
         pendingActive = false
         pendingTicker.removeCallbacks(tick)
@@ -1160,15 +1194,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** The three tests in one menu: which one is wanted is the operator's question, not ours. */
+    /** The tests in one menu: which one is wanted is the operator's question, not ours. */
     private fun probeMenu() {
-        val items = arrayOf(tr("проверить сервер"), tr("проверить прокси"), tr("скорость"))
+        val items = arrayOf(tr("проверить сервер"), tr("проверить прокси"), tr("скорость"), tr("проверить QUIC"))
         AlertDialog.Builder(this)
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> testUplink()
                     1 -> testProxy()
-                    else -> testSpeed()
+                    2 -> testSpeed()
+                    else -> testQuic()
                 }
             }
             .show()

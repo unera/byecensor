@@ -1,10 +1,14 @@
 package ru.uvw.byecensor.logic
 
 import java.io.IOException
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
+import java.security.SecureRandom
 import javax.net.ssl.SSLSocketFactory
 
 /**
@@ -172,6 +176,102 @@ object Probe {
      * HTTPS both — so the test that matters is the one that ends in a TLS handshake. After the
      * SOCKS negotiation the socket is wrapped in TLS and the request goes through it.
      */
+    /**
+     * QUIC over the local proxy: SOCKS5 UDP ASSOCIATE, then a QUIC long-header packet carrying an
+     * unsupported version to a public QUIC server. A real QUIC server answers such a packet with
+     * Version Negotiation (version 0), which proves UDP/443 made it through the tunnel without
+     * having to run a TLS 1.3 handshake here. Cloudflare 1.1.1.1 first, Google 8.8.8.8 second.
+     */
+    fun quic(port: Int, user: String, password: String, timeoutMs: Int = 5000): Result {
+        at(tr("проверка QUIC (UDP/443)"))
+        var control: Socket? = null
+        return try {
+            val socket = authenticated(port, user, password, timeoutMs)
+            control = socket
+            val out = socket.getOutputStream()
+            val input = socket.getInputStream()
+            // UDP ASSOCIATE, 0.0.0.0:0 — the relay tells us where its UDP port is
+            out.write(byteArrayOf(0x05, 0x03, 0x00, 0x01, 0, 0, 0, 0, 0, 0))
+            out.flush()
+            val head = readFully(input, 4)
+            if (head[0].toInt() != 0x05) throw Stage(tr("это не SOCKS5: версия {}", head[0]))
+            if (head[1].toInt() != 0x00) {
+                throw Stage(tr("SOCKS не выдал UDP-порт (код {})", head[1].toInt() and 0xff))
+            }
+            val relayHost = when (head[3].toInt() and 0xff) {
+                0x01 -> InetAddress.getByAddress(readFully(input, 4)).hostAddress ?: "127.0.0.1"
+                0x03 -> String(readFully(input, readFully(input, 1)[0].toInt() and 0xff), Charsets.UTF_8)
+                0x04 -> InetAddress.getByAddress(readFully(input, 16)).hostAddress ?: "::1"
+                else -> throw Stage(tr("непонятный ответ SOCKS"))
+            }
+            val portBytes = readFully(input, 2)
+            val relayPort = ((portBytes[0].toInt() and 0xff) shl 8) or (portBytes[1].toInt() and 0xff)
+            val relay = if (relayHost == "0.0.0.0" || relayHost == "::") "127.0.0.1" else relayHost
+            DatagramSocket().use { udp ->
+                udp.soTimeout = timeoutMs
+                var last = tr("нет ответа")
+                for ((label, ip) in listOf(
+                    "1.1.1.1" to byteArrayOf(1, 1, 1, 1),
+                    "8.8.8.8" to byteArrayOf(8, 8, 8, 8),
+                )) {
+                    val dcid = ByteArray(8).also { SecureRandom().nextBytes(it) }
+                    val scid = ByteArray(8).also { SecureRandom().nextBytes(it) }
+                    val packet = ByteArray(1200)
+                    packet[0] = 0xC0.toByte()
+                    packet[1] = 0x0a; packet[2] = 0x0a; packet[3] = 0x0a; packet[4] = 0x0a // unsupported version
+                    packet[5] = 8; dcid.copyInto(packet, 6)
+                    packet[14] = 8; scid.copyInto(packet, 15)
+                    // SOCKS UDP header: RSV(2) FRAG(1) ATYP(1) DST.ADDR DST.PORT, then the payload
+                    val query = ByteArray(10 + packet.size)
+                    query[3] = 0x01
+                    ip.copyInto(query, 4)
+                    query[8] = 0x01; query[9] = 0xbb.toByte() // port 443
+                    packet.copyInto(query, 10)
+                    val started = System.currentTimeMillis()
+                    udp.send(DatagramPacket(query, query.size, InetSocketAddress(relay, relayPort)))
+                    val buffer = ByteArray(2048)
+                    val reply = DatagramPacket(buffer, buffer.size)
+                    try {
+                        udp.receive(reply)
+                    } catch (timeout: java.net.SocketTimeoutException) {
+                        last = tr("{} не ответил", label)
+                        continue
+                    }
+                    val data = reply.data
+                    var offset = 4
+                    offset += when (data[3].toInt() and 0xff) {
+                        1 -> 4
+                        4 -> 16
+                        3 -> 1 + (data[4].toInt() and 0xff)
+                        else -> 0
+                    }
+                    offset += 2
+                    val isVersionNegotiation = reply.length >= offset + 5 &&
+                        (data[offset].toInt() and 0x80) != 0 &&
+                        data[offset + 1].toInt() == 0 && data[offset + 2].toInt() == 0 &&
+                        data[offset + 3].toInt() == 0 && data[offset + 4].toInt() == 0
+                    if (isVersionNegotiation) {
+                        return Result(
+                            true,
+                            tr("QUIC (UDP/443) работает: {} ответил за {} мс",
+                                label, System.currentTimeMillis() - started),
+                        )
+                    }
+                    last = tr("{} ответил не по-QUIC", label)
+                }
+                Result(false, tr("QUIC (UDP/443) не прошёл: {}", last))
+            }
+        } catch (error: Stage) {
+            Result(false, error.message ?: tr("проверка QUIC сорвалась"))
+        } catch (error: IOException) {
+            Result(false, short(error))
+        } catch (error: Throwable) {
+            Result(false, tr("проверка QUIC сорвалась: {}", error.message ?: error.javaClass.simpleName))
+        } finally {
+            runCatching { control?.close() }
+        }
+    }
+
     /**
      * The proxy test, honest about which half is broken.
      *
@@ -382,12 +482,11 @@ object Probe {
      *
      * @returns a socket already connected to the target, positioned after the reply.
      */
-    private fun open(
+    /** Connect to the local SOCKS door and pass its username/password greeting. */
+    private fun authenticated(
         port: Int,
         user: String,
         password: String,
-        host: String,
-        hostPort: Int,
         timeoutMs: Int,
     ): Socket {
         at(tr("соединение с ядром"))
@@ -401,8 +500,14 @@ object Probe {
         out.write(byteArrayOf(0x05, 0x01, 0x02))
         out.flush()
         val greeting = readFully(input, 2)
-        if (greeting[0].toInt() != 0x05) throw Stage(tr("это не SOCKS5: версия {}", greeting[0]))
-        if (greeting[1].toInt() != 0x02) throw Stage(tr("прокси не принял вход с паролем"))
+        if (greeting[0].toInt() != 0x05) {
+            runCatching { socket.close() }
+            throw Stage(tr("это не SOCKS5: версия {}", greeting[0]))
+        }
+        if (greeting[1].toInt() != 0x02) {
+            runCatching { socket.close() }
+            throw Stage(tr("прокси не принял вход с паролем"))
+        }
 
         val userBytes = user.toByteArray(Charsets.UTF_8)
         val passBytes = password.toByteArray(Charsets.UTF_8)
@@ -415,8 +520,24 @@ object Probe {
         out.write(auth)
         out.flush()
         val authAnswer = readFully(input, 2)
-        if (authAnswer[1].toInt() != 0x00) throw Stage(tr("прокси не принял логин или пароль"))
+        if (authAnswer[1].toInt() != 0x00) {
+            runCatching { socket.close() }
+            throw Stage(tr("прокси не принял логин или пароль"))
+        }
+        return socket
+    }
 
+    private fun open(
+        port: Int,
+        user: String,
+        password: String,
+        host: String,
+        hostPort: Int,
+        timeoutMs: Int,
+    ): Socket {
+        val socket = authenticated(port, user, password, timeoutMs)
+        val out = socket.getOutputStream()
+        val input = socket.getInputStream()
         val hostBytes = host.toByteArray(Charsets.UTF_8)
         val connect = ByteArray(7 + hostBytes.size)
         connect[0] = 0x05

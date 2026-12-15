@@ -1319,6 +1319,7 @@ class SectionActivity : AppCompatActivity() {
         val xrayProtocol = server.protocol != Server.MIERU && server.protocol != Server.NAIVE
         var proxyText = tr("пропуск")
         var speedText = tr("пропуск")
+        var quicText = tr("пропуск")
         if (active) {
             j(tr("прокси: проверяю через активное соединение"))
             val p = Probe.proxy(localPort, localUser, localPass)
@@ -1328,6 +1329,10 @@ class SectionActivity : AppCompatActivity() {
             val s = Probe.speed(speedUrl, localPort, localUser, localPass)
             speedText = s.text
             j(tr("скорость — {}", s.text))
+            j(tr("QUIC: проверяю"))
+            val q = Probe.quic(localPort, localUser, localPass)
+            quicText = q.text
+            j(tr("QUIC — {}", q.text))
         } else if (xrayProtocol) {
             var process: Process? = null
             val cfgFile = File(filesDir, "test-${server.id}.json")
@@ -1352,6 +1357,7 @@ class SectionActivity : AppCompatActivity() {
                 if (!up) {
                     proxyText = tr("не проверилось: временное ядро не подняло порт {} за 8 секунд", testPort)
                     speedText = tr("пропущено")
+                    quicText = tr("пропущено")
                     j(proxyText)
                 } else {
                     j(tr("прокси: проверяю через отдельное ядро (порт {})", testPort))
@@ -1362,10 +1368,15 @@ class SectionActivity : AppCompatActivity() {
                     val s = Probe.speed(speedUrl, testPort, testUser, testPass)
                     speedText = s.text
                     j(tr("скорость — {}", s.text))
+                    j(tr("QUIC: проверяю"))
+                    val q = Probe.quic(testPort, testUser, testPass)
+                    quicText = q.text
+                    j(tr("QUIC — {}", q.text))
                 }
             } catch (error: Throwable) {
                 proxyText = tr("не проверилось: {}", error.message ?: error.javaClass.simpleName)
                 speedText = tr("пропущено")
+                quicText = tr("пропущено")
                 j(proxyText)
             } finally {
                 runCatching { process?.destroy() }
@@ -1374,12 +1385,14 @@ class SectionActivity : AppCompatActivity() {
         } else {
             proxyText = tr("пропущено: соединение не выбрано (нужен свой клиент)")
             speedText = tr("пропущено")
+            quicText = tr("пропущено")
             j(tr("прокси: {}", proxyText))
             j(tr("скорость: пропущено"))
+            j(tr("QUIC: пропущено"))
         }
         ProxyService.State.event(
-            tr("предупреждение: тест [{}] — сервер: {}; прокси: {}; скорость: {}",
-                name, serverCheck.text, proxyText, speedText),
+            tr("предупреждение: тест [{}] — сервер: {}; прокси: {}; скорость: {}; QUIC: {}",
+                name, serverCheck.text, proxyText, speedText, quicText),
         )
     }
 
