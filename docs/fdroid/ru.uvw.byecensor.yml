@@ -1,6 +1,3 @@
-# Draft metadata for https://gitlab.com/fdroid/fdroiddata — the same file lives in metadata/ru.uvw.byecensor.yml of the MR.
-# Keep it in `fdroid rewritemeta` form.
-
 Categories:
   - Internet
   - Security
@@ -23,7 +20,7 @@ Builds:
     sudo:
       - apt-get update
       - apt-get install -t trixie-backports -y golang-go
-      - apt-get install -y ninja-build pkg-config ccache python3
+      - apt-get install -y make ninja-build pkg-config ccache python3
     gradle:
       - yes
     scandelete:
