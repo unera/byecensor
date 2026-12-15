@@ -20,7 +20,8 @@ Builds:
     sudo:
       - apt-get update
       - apt-get install -t trixie-backports -y golang-go
-      - apt-get install -y make xz-utils unzip zip gcc g++ libc6-dev ninja-build pkg-config ccache python3
+      - apt-get install -y make xz-utils unzip zip gcc g++ libc6-dev ninja-build pkg-config
+        ccache python3
     gradle:
       - yes
     scandelete:
