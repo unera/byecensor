@@ -10,12 +10,21 @@
 #   make clean      — drop the built libraries and their state
 #
 # Requirements: Go (the toolchain Go asks for is downloaded automatically), the Android NDK in
-# $ANDROID_HOME/ndk or $ANDROID_NDK_HOME for fdpass, and ninja + pkg-config + ccache for naive.
+# $ANDROID_HOME/ndk or $ANDROID_NDK_HOME (xray and mieru are built with cgo so DNS works on
+# Android, fdpass is C), and ninja + pkg-config + ccache for naive.
 
 SHELL := /bin/sh
 ROOT  := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 JNI   := $(ROOT)/app/src/main/jniLibs/arm64-v8a
 STATE := $(ROOT)/build/native
+
+# Go's resolver on Android needs cgo: without it the kernel (and mieru) get a pure-Go resolver
+# that reads /etc/resolv.conf, which Android does not have — names simply fail to resolve and
+# VLESS links by hostname never connect. So the NDK clang is the CC here, exactly as in the
+# upstream android releases.
+SDK   := $(or $(ANDROID_HOME),$(ANDROID_SDK_ROOT))
+NDK   := $(or $(ANDROID_NDK_HOME),$(lastword $(sort $(wildcard $(SDK)/ndk/*))))
+CLANG := $(firstword $(wildcard $(NDK)/toolchains/llvm/prebuilt/*/bin/aarch64-linux-android33-clang))
 
 # A source tree is "the same" when its commit and its dirty state are the same.
 dirty = $(shell git -C $(ROOT)/$(1) status --porcelain --untracked-files=no 2>/dev/null | sha256sum | cut -c1-12)
@@ -41,16 +50,20 @@ fdpass: $(FDPASS_STAMP)
 $(XRAY_STAMP):
 	@[ -d $(ROOT)/third_party/xray-core ] || { echo "нет third_party/xray-core: git submodule update --init --depth 1"; exit 1; }
 	@mkdir -p $(JNI) $(STATE)
+	@[ -n "$(CLANG)" ] && [ -x "$(CLANG)" ] || { echo "нужен Android NDK (ANDROID_NDK_HOME или \$$ANDROID_HOME/ndk) с aarch64-linux-android33-clang" >&2; exit 1; }
 	cd $(ROOT)/third_party/xray-core && \
-		GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -buildvcs=false \
-			-ldflags="-s -w -buildid= -checklinkname=0" -o $(JNI)/libxray.so ./main
+		GOOS=android GOARCH=arm64 CGO_ENABLED=1 CC="$(CLANG)" go build -trimpath -buildvcs=false \
+			-gcflags="all=-l=4" \
+			-ldflags="-s -w -buildid= -checklinkname=0 -extldflags=-Wl,--pack-dyn-relocs=android" \
+			-o $(JNI)/libxray.so ./main
 	@touch $@
 
 $(MIERU_STAMP):
 	@[ -d $(ROOT)/third_party/mieru ] || { echo "нет third_party/mieru: git submodule update --init --depth 1"; exit 1; }
 	@mkdir -p $(JNI) $(STATE)
+	@[ -n "$(CLANG)" ] && [ -x "$(CLANG)" ] || { echo "нужен Android NDK (ANDROID_NDK_HOME или \$$ANDROID_HOME/ndk) с aarch64-linux-android33-clang" >&2; exit 1; }
 	cd $(ROOT)/third_party/mieru && \
-		GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -buildvcs=false \
+		GOOS=android GOARCH=arm64 CGO_ENABLED=1 CC="$(CLANG)" go build -trimpath -buildvcs=false \
 			-ldflags="-s -w" -o $(JNI)/libmieru.so ./cmd/mieru
 	@touch $@
 

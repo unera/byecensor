@@ -2,6 +2,12 @@
 
 Releases are tagged `vX.Y.Z`. Entries here are the source of the GitHub release notes.
 
+## 0.34.2
+
+- Fixed VLESS not connecting when the server is given by hostname: the kernel and the mieru
+  client are now built with cgo against the NDK clang (as upstream android builds do), so DNS
+  resolution works on Android instead of the pure-Go resolver reading /etc/resolv.conf.
+
 ## 0.34.1
 
 - Update offer stays on screen after a failed install: the waiting update is cleared only when

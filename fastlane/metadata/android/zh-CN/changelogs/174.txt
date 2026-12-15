@@ -1,0 +1,1 @@
+修复按主机名的 VLESS 连接：内核与 mieru 改用 cgo 构建，Android 上 DNS 正常工作。
