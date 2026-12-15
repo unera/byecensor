@@ -71,10 +71,15 @@ data class Server(
         // It cannot be combined with xtls-rprx-vision — the server then speaks another framing and
         // the kernel reports "unexpected response version" — so mux is only for plain vless/vmess.
         if (mux && flow.isBlank() && (protocol == "vless" || protocol == "vmess")) {
+            // xray treats any negative concurrency as "mux disabled" (that is not new: v1.8.24 did
+            // the same) — so the value has to be positive for mux to actually be on. And since
+            // xray 26.x an empty xudpProxyUDP443 defaults to "reject": with the mux block present
+            // every QUIC packet to UDP/443 was dropped before mux even looked at it, so "skip".
             outbound.put("mux", JSONObject()
                 .put("enabled", true)
-                .put("concurrency", -1)
-                .put("xudpConcurrency", -1))
+                .put("concurrency", 8)
+                .put("xudpConcurrency", -1)
+                .put("xudpProxyUDP443", "skip"))
         }
         when (protocol) {
             "vless" -> {

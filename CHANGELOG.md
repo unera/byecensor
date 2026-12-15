@@ -2,6 +2,12 @@
 
 Releases are tagged `vX.Y.Z`. Entries here are the source of the GitHub release notes.
 
+## 0.34.5
+
+- Mux on plain VLESS/VMess is actually enabled now (`concurrency: 8` instead of the negative value
+  xray treats as "disabled") and QUIC to UDP/443 is no longer dropped by xray 26's default
+  `xudpProxyUDP443: reject` — set to `skip`.
+
 ## 0.34.4
 
 - Local SOCKS doors of the mieru and naive clients are password-protected: a fresh random
