@@ -36,6 +36,10 @@ import java.io.File
  * few rows — and six classes would be six copies of that shape with different words.
  */
 class SectionActivity : AppCompatActivity() {
+    /** Поле журнала и его таймер живого обновления. */
+    private var journalText: TextView? = null
+    private var journalTick: Runnable? = null
+    private val journalHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private lateinit var store: Store
     private lateinit var root: LinearLayout
     private lateinit var section: String
@@ -86,6 +90,9 @@ class SectionActivity : AppCompatActivity() {
      * kept showing the name the server had before the edit until the person left and came back.
      */
     private fun render() {
+        journalTick?.let { journalHandler.removeCallbacks(it) }
+        journalTick = null
+        journalText = null
         root.removeAllViews()
         when (section) {
             "params" -> params()
@@ -1191,6 +1198,7 @@ class SectionActivity : AppCompatActivity() {
      */
     private fun log() {
         header(title(), R.drawable.ic_refresh) { render() }
+        root.addView(Ui.button(this, tr("тест")) { journalTest() })
         val lines = ProxyService.State.lines.takeLast(400)
         val text = TextView(this).apply {
             this.text = coloured(lines)
@@ -1216,12 +1224,163 @@ class SectionActivity : AppCompatActivity() {
             ).apply { setMargins(dp(12), 0, dp(12), dp(12)) }
             setBackgroundColor(Color.parseColor("#111111"))
         }
+        journalText = text
         root.addView(scroller)
         root.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f,
         )
         // start at the end: the last lines are the ones that matter
         scroller.post { scroller.fullScroll(View.FOCUS_DOWN) }
+        // Живой журнал: если смотреть на низ — новая строка сразу видна и экран едет за ней;
+        // если пролистано выше — строка просто дописывается, а позиция чтения не прыгает.
+        var lastCount = -1
+        var lastTail = ""
+        val tick = object : Runnable {
+            override fun run() {
+                if (journalText !== text || isFinishing || isDestroyed) return
+                val all = ProxyService.State.lines
+                val count = all.size
+                val tail = all.lastOrNull().orEmpty()
+                if (count != lastCount || tail != lastTail) {
+                    lastCount = count
+                    lastTail = tail
+                    val atBottom = !scroller.canScrollVertically(1)
+                    text.text = coloured(all.takeLast(400))
+                    if (atBottom) scroller.post { scroller.fullScroll(View.FOCUS_DOWN) }
+                }
+                journalHandler.postDelayed(this, 500)
+            }
+        }
+        journalTick = tick
+        journalHandler.post(tick)
+    }
+
+    override fun onDestroy() {
+        journalTick?.let { journalHandler.removeCallbacks(it) }
+        journalTick = null
+        journalText = null
+        super.onDestroy()
+    }
+
+    /**
+     * Тест всех соединений из журнала: на каждое соединение — свой поток со своим префиксом.
+     *
+     * Три вопроса в каждом потоке: отвечает ли сервер, ходит ли через него прокси (с показом
+     * выходного IP) и какая скорость. Активное соединение проверяется через уже работающий
+     * локальный прокси, неактивное xray-соединение — через отдельное временное ядро на своём
+     * порту; mieru/naive без своего клиента проверяются только на доступность сервера.
+     */
+    private fun journalTest() {
+        val servers = store.servers
+        if (servers.isEmpty()) {
+            toast(tr("нет соединений"))
+            return
+        }
+        val selected = store.selected()
+        val speedUrl = store.speedUrl
+        val localPort = store.port
+        val localUser = store.user
+        val localPass = store.password
+        val geoDir = Geo.dir(filesDir)
+        val kernel = File(applicationInfo.nativeLibraryDir, "libxray.so")
+        for (server in servers) {
+            Thread({
+                try {
+                    runConnectionTest(
+                        server, selected, speedUrl, localPort, localUser, localPass, geoDir, kernel,
+                    )
+                } catch (error: Throwable) {
+                    ProxyService.State.log(
+                        tr("тест [{}]: сорвалось: {}", server.title(), error.message ?: error.javaClass.simpleName),
+                    )
+                }
+            }, "test-${server.title()}").apply { isDaemon = true }.start()
+        }
+    }
+
+    /** Три проверки одного соединения; всё пишется в журнал с префиксом «тест [имя]». */
+    private fun runConnectionTest(
+        server: Server,
+        selected: Server?,
+        speedUrl: String,
+        localPort: Int,
+        localUser: String,
+        localPass: String,
+        geoDir: File,
+        kernel: File,
+    ) {
+        val name = server.title()
+        fun j(message: String) = ProxyService.State.log(tr("тест [{}]: {}", name, message))
+        j(tr("старт"))
+        val serverCheck = Probe.server(server)
+        j(tr("сервер — {}", serverCheck.text))
+
+        val active = selected?.id == server.id && ProxyService.State.running && ProxyService.State.ready
+        val xrayProtocol = server.protocol != Server.MIERU && server.protocol != Server.NAIVE
+        var proxyText = tr("пропуск")
+        var speedText = tr("пропуск")
+        if (active) {
+            j(tr("прокси: проверяю через активное соединение"))
+            val p = Probe.proxy(localPort, localUser, localPass)
+            proxyText = p.text
+            j(tr("прокси — {}", p.text))
+            j(tr("скорость: проверяю"))
+            val s = Probe.speed(speedUrl, localPort, localUser, localPass)
+            speedText = s.text
+            j(tr("скорость — {}", s.text))
+        } else if (xrayProtocol) {
+            var process: Process? = null
+            val cfgFile = File(filesDir, "test-${server.id}.json")
+            try {
+                val testPort = java.net.ServerSocket(0).use { it.localPort }
+                val testUser = "test"
+                val testPass = "test-" + server.id.take(6)
+                val config = Config.build(server, testPort, testUser, testPass, viaServer = true)
+                cfgFile.writeText(config.toString())
+                val builder = ProcessBuilder(kernel.absolutePath, "run", "-c", cfgFile.absolutePath)
+                builder.environment()["XRAY_LOCATION_ASSET"] = geoDir.absolutePath
+                builder.environment()["TZ"] = java.util.TimeZone.getDefault().id
+                builder.redirectErrorStream(true)
+                builder.redirectOutput(File(filesDir, "test-${server.id}.log"))
+                process = builder.start()
+                var up = false
+                val deadline = System.currentTimeMillis() + 8000
+                while (System.currentTimeMillis() < deadline && !up) {
+                    up = Probe.portOpen(testPort, 250)
+                    if (!up) Thread.sleep(150)
+                }
+                if (!up) {
+                    proxyText = tr("не проверилось: временное ядро не подняло порт {} за 8 секунд", testPort)
+                    speedText = tr("пропущено")
+                    j(proxyText)
+                } else {
+                    j(tr("прокси: проверяю через отдельное ядро (порт {})", testPort))
+                    val p = Probe.proxy(testPort, testUser, testPass)
+                    proxyText = p.text
+                    j(tr("прокси — {}", p.text))
+                    j(tr("скорость: проверяю"))
+                    val s = Probe.speed(speedUrl, testPort, testUser, testPass)
+                    speedText = s.text
+                    j(tr("скорость — {}", s.text))
+                }
+            } catch (error: Throwable) {
+                proxyText = tr("не проверилось: {}", error.message ?: error.javaClass.simpleName)
+                speedText = tr("пропущено")
+                j(proxyText)
+            } finally {
+                runCatching { process?.destroy() }
+                cfgFile.delete()
+            }
+        } else {
+            proxyText = tr("пропущено: соединение не выбрано (нужен свой клиент)")
+            speedText = tr("пропущено")
+            j(tr("прокси: {}", proxyText))
+            j(tr("скорость: пропущено"))
+        }
+        ProxyService.State.event(
+            tr("предупреждение: тест [{}] — сервер: {}; прокси: {}; скорость: {}",
+                name, serverCheck.text, proxyText, speedText),
+        )
     }
 
     /** Links and subscriptions both arrive from the clipboard; this is where they are taken in. */

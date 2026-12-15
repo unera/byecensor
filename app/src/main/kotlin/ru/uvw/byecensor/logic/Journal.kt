@@ -23,7 +23,9 @@ object Journal {
         "ошибка", "не удалось", "отказ", "не поднялось", "не отвечает",
     )
 
-    private val warnings = listOf("[warning]", "warning", " warn", "deprecated", "deprecat")
+    private val warnings = listOf(
+        "[warning]", "[warn]", "warning", " warn", "deprecated", "deprecat", "предупреждение",
+    )
 
     fun level(line: String): Level {
         val lower = line.lowercase()

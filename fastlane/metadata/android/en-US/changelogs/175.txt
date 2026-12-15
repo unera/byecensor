@@ -1,0 +1,1 @@
+Journal "test" button: server/proxy/speed for every connection; live journal following at bottom.

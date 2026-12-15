@@ -2,6 +2,13 @@
 
 Releases are tagged `vX.Y.Z`. Entries here are the source of the GitHub release notes.
 
+## 0.34.3
+
+- Journal screen: a "test" button runs server / proxy (with exit IP) / speed checks for every
+  connection, each in its own thread with its own prefix in the journal, and prints a highlighted
+  warning summary; the journal now updates live and follows new lines only when scrolled to the
+  bottom.
+
 ## 0.34.2
 
 - Fixed VLESS not connecting when the server is given by hostname: the kernel and the mieru
