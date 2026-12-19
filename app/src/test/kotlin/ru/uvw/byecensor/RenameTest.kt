@@ -81,60 +81,50 @@ class RenameTest {
     }
 
     @Test
-    fun `a name is resolved here and the client gets the address`() {
+    fun `a name is left for the client to resolve`() {
+        // the client resolves the name itself (cgo resolver since 0.34.2): it picks the address
+        // family and falls back, so the app must not pin it to an IPv4 address
         val profile = JSONObject(profile).apply {
             getJSONArray("servers").getJSONObject(0).remove("ipAddress")
             getJSONArray("servers").getJSONObject(0).put("domainName", "x.uvw.ru")
         }
-        val resolved = Mieru.withResolvedAddress(profile) { name ->
-            if (name == "x.uvw.ru") "82.147.89.168" else null
-        }
-        val server = resolved.getJSONArray("servers").getJSONObject(0)
-        assertEquals("82.147.89.168", server.getString("ipAddress"))
-        assertEquals("", server.optString("domainName"))
-    }
-
-    @Test
-    fun `a name that does not resolve is left as it was`() {
-        val profile = JSONObject(profile).apply {
-            getJSONArray("servers").getJSONObject(0).remove("ipAddress")
-            getJSONArray("servers").getJSONObject(0).put("domainName", "нет-такого.uvw.ru")
-        }
-        val server = Mieru.withResolvedAddress(profile) { null }
-            .getJSONArray("servers").getJSONObject(0)
-        assertEquals("", server.optString("ipAddress"))
-        assertEquals("нет-такого.uvw.ru", server.getString("domainName"))
-    }
-
-    @Test
-    fun `a share link with a name is resolved before the client sees it`() {
-        // the order used to be resolve-then-normalize, and a `mierus://` link (which puts the host
-        // in ipAddress) slipped through the resolver entirely
-        val server = Server.parse("mierus://matrix:secret@x.uvw.ru?port=5432&protocol=TCP&profile=matrix")
-        assertNotNull(server)
-        val prepared = Mieru.prepare(JSONObject(server!!.mieruProfile())) { name ->
-            if (name == "x.uvw.ru") "82.147.89.168" else null
-        }
-        val entry = prepared.getJSONArray("servers").getJSONObject(0)
-        assertEquals("82.147.89.168", entry.getString("ipAddress"))
-
+        val prepared = Mieru.prepare(profile)
         val config = Mieru.clientConfig(prepared, socksPort = 1299, rpcPort = 1300)
         val client = config.getJSONArray("profiles").getJSONObject(0)
             .getJSONArray("servers").getJSONObject(0)
-        assertEquals("82.147.89.168", client.getString("ipAddress"))
+        assertEquals("x.uvw.ru", client.getString("domainName"))
+        assertEquals("", client.optString("ipAddress"))
     }
 
     @Test
-    fun `addresses of a prepared profile feed both routing lists`() {
+    fun `a share link with a name keeps the name for the client`() {
+        val server = Server.parse("mierus://matrix:secret@x.uvw.ru?port=5432&protocol=TCP&profile=matrix")
+        assertNotNull(server)
+        val prepared = Mieru.prepare(JSONObject(server!!.mieruProfile()))
+        val entry = prepared.getJSONArray("servers").getJSONObject(0)
+        assertEquals("x.uvw.ru", entry.getString("domainName"))
+        assertEquals("", entry.optString("ipAddress"))
+    }
+
+    @Test
+    fun `an IPv6 literal stays a literal and feeds the ip rule`() {
+        val profile = JSONObject(profile).apply {
+            getJSONArray("servers").getJSONObject(0).put("ipAddress", "2001:db8::1")
+        }
+        val prepared = Mieru.prepare(profile)
+        assertEquals(emptyList<String>(), Mieru.addresses(prepared).first)
+        assertEquals(listOf("2001:db8::1"), Mieru.addresses(prepared).second)
+    }
+
+    @Test
+    fun `a name feeds the domain rule`() {
         val profile = JSONObject(profile).apply {
             getJSONArray("servers").getJSONObject(0).remove("ipAddress")
             getJSONArray("servers").getJSONObject(0).put("domainName", "x.uvw.ru")
         }
-        // the name is taken from the profile as written, the address from the prepared copy: the
-        // resolver replaces the name with the address, and the routing needs both
-        val prepared = Mieru.prepare(profile) { "82.147.89.168" }
-        assertEquals(listOf("x.uvw.ru"), Mieru.addresses(profile).first)
-        assertEquals(listOf("82.147.89.168"), Mieru.addresses(prepared).second)
+        val prepared = Mieru.prepare(profile)
+        assertEquals(listOf("x.uvw.ru"), Mieru.addresses(prepared).first)
+        assertEquals(emptyList<String>(), Mieru.addresses(prepared).second)
     }
 
     @Test

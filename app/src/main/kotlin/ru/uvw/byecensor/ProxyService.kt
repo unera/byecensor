@@ -502,20 +502,16 @@ class ProxyService : Service() {
         val store = Store(this)
         val server = store.selected()
         val viaServer = store.viaServer && server != null
-        // The mieru profile is prepared once — fields fixed, name resolved — because two things
-        // need the result: the client (which dials the address) and the routing rules that must
-        // keep that address out of the tunnel that leads to it.
+        // The mieru profile is prepared once — fields fixed — because two things need the result:
+        // the client (which resolves the name itself) and the routing rules that must keep the
+        // server out of the tunnel that leads to it.
         val mieruProfile = if (viaServer && server != null && server.protocol == Server.MIERU) {
             runCatching { JSONObject(server.mieruProfile()) }.getOrNull()
         } else {
             null
         }
         val preparedMieru = mieruProfile?.let { profile ->
-            Mieru.prepare(profile) { name ->
-                // two tries of 1.5 s: this runs right after a network change, when the resolver
-                // sometimes has no answer yet
-                Mieru.resolve(name) ?: Mieru.resolve(name)
-            }.also { prepared ->
+            Mieru.prepare(profile).also { prepared ->
                 val (domains, literals) = Mieru.addresses(prepared)
                 State.log(tr("mieru: профиль готов, домены={} адреса={}", domains, literals))
             }
@@ -546,8 +542,8 @@ class ProxyService : Service() {
         // without one it would be told to read a tun that is not there at all
         val tunFd = if (store.tunMode && TunService.State.fd >= 0) TunService.State.fd else -1
         // The mieru server must never travel through the tunnel that leads to it. Two sources on
-        // purpose: the name comes from the profile as it was written (the prepared copy has it
-        // replaced by the address), the address from the prepared copy — that is what gets dialled.
+        // purpose: the name comes from the profile as it was written, the literal address from the
+        // prepared copy (a name that was put into ipAddress has moved to domainName by now).
         val ownDomains = (mieruProfile?.let { Mieru.addresses(it).first } ?: emptyList()) +
             naiveOwnAddress(server, viaServer).first
         val ownIps = (preparedMieru?.let { Mieru.addresses(it).second } ?: emptyList()) +

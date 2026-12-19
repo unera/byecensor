@@ -1,0 +1,1 @@
+mieru: the client resolves the server name itself (IPv6 works).

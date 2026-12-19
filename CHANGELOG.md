@@ -2,6 +2,13 @@
 
 Releases are tagged `vX.Y.Z`. Entries here are the source of the GitHub release notes.
 
+## 0.34.7
+
+- mieru servers are no longer resolved by the app: the client gets the profile with the hostname and
+  resolves it itself (it is built with cgo since 0.34.2). The app used to resolve the name and pin
+  the client to an IPv4 address, so on a network where IPv4 is unreachable and IPv6 works mieru
+  could not connect.
+
 ## 0.34.6
 
 - QUIC check: a new item in the main test menu (and a line in the journal's per-connection test)
