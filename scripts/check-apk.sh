@@ -10,7 +10,7 @@
 #   scripts/check-apk.sh [путь к apk]
 #
 # По умолчанию берёт release-сборку. Выходит с кодом 1, если в APK нет ядра,
-# клиентов (mieru, naive, fdpass) или подписи.
+# клиентов (mieru, naive, sing-box, fdpass) или подписи.
 set -eu
 
 APK=${1:-app/build/outputs/apk/release/app-release.apk}
@@ -38,6 +38,11 @@ unzip -l "$APK" 2>/dev/null | grep -q 'lib/arm64-v8a/libfdpass.so' \
 # 1г. Клиент naive. Так же обязателен, как mieru: без него профиль naive молча не работает.
 unzip -l "$APK" 2>/dev/null | grep -q 'lib/arm64-v8a/libnaive.so' \
   || fail "в APK нет lib/arm64-v8a/libnaive.so — собрано без scripts/fetch-naive.sh или make naive"
+
+# 1д. Клиент sing-box: Hysteria2 и TUIC через QUIC, той же схемой, что mieru и naive — свой
+#     процесс на телефоне, ядро несёт трафик в его SOCKS.
+unzip -l "$APK" 2>/dev/null | grep -q 'lib/arm64-v8a/libsingbox.so' \
+  || fail "в APK нет lib/arm64-v8a/libsingbox.so — собрано без scripts/fetch-singbox.sh"
 
 # 3. Объём: с ядром и клиентом mieru APK весит около 38 МБ, без ядра — около 6. Ловим и
 #    случай, когда бинарь есть, но пустой (оборванная закачка).

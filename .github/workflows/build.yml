@@ -42,6 +42,18 @@ jobs:
       - name: Fetch the naive client
         run: ./scripts/fetch-naive.sh
 
+      # The sing-box client is the fourth engine: Hysteria2 and TUIC over QUIC. Unlike the three
+      # above it is built from source (Go + NDK), because upstream publishes only a full-featured
+      # binary and this app needs just the QUIC outbounds.
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache: false
+
+      - name: Fetch the sing-box client
+        run: ./scripts/fetch-singbox.sh
+
       # Five kilobytes of C: clearing close-on-exec on the tun descriptor. Without it the kernel
       # is started with a descriptor number that means nothing on Android.
       - name: Build the fd helper

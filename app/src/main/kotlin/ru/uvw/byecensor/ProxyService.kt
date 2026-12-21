@@ -20,6 +20,7 @@ import ru.uvw.byecensor.logic.Geo
 import ru.uvw.byecensor.logic.Mieru
 import ru.uvw.byecensor.logic.Probe
 import ru.uvw.byecensor.logic.Server
+import ru.uvw.byecensor.logic.SingBox
 import ru.uvw.byecensor.logic.Traffic
 import ru.uvw.byecensor.store.Store
 import java.io.File
@@ -48,6 +49,8 @@ class ProxyService : Service() {
     private var mieru: Process? = null
     /** The naive client, while a naive server is the chosen uplink. */
     private var naive: Process? = null
+    /** The sing-box client, while a Hysteria2 or TUIC server is the chosen uplink. */
+    private var singBox: Process? = null
     /**
      * Kept while the kernel runs.
      *
@@ -523,6 +526,9 @@ class ProxyService : Service() {
         var uplinkPort = when {
             preparedMieru != null -> startMieru(server!!, preparedMieru, doorUser, doorPass)
             viaServer && server != null && server.protocol == Server.NAIVE -> startNaive(server, doorUser, doorPass)
+            viaServer && server != null &&
+                (server.protocol == Server.HYSTERIA2 || server.protocol == Server.TUIC) ->
+                startSingBox(server, doorUser, doorPass)
             else -> 0
         }
         // A client that did not open its door (usually because the name did not resolve in the
@@ -545,9 +551,9 @@ class ProxyService : Service() {
         // purpose: the name comes from the profile as it was written, the literal address from the
         // prepared copy (a name that was put into ipAddress has moved to domainName by now).
         val ownDomains = (mieruProfile?.let { Mieru.addresses(it).first } ?: emptyList()) +
-            naiveOwnAddress(server, viaServer).first
+            localOwnAddress(server, viaServer).first
         val ownIps = (preparedMieru?.let { Mieru.addresses(it).second } ?: emptyList()) +
-            naiveOwnAddress(server, viaServer).second
+            localOwnAddress(server, viaServer).second
         val (certFile, keyFile) = waCertificate()
         // Geo categories the files actually contain: an unknown one would stop the kernel from
         // starting at all, so the rule is dropped and the journal says which one it was.
@@ -661,12 +667,19 @@ class ProxyService : Service() {
     }
 
     /**
-     * The addresses a naive server is reached by: the name from the link, or a literal when the
-     * link carries one. Same purpose as Mieru.addresses: in tun mode the connection to the naive
-     * server must not travel through the tunnel that leads to it — that is a loop.
+     * The addresses a local-client server is reached by: the name from the link, or a literal when
+     * the link carries one. Same purpose as Mieru.addresses: in tun mode the connection to the
+     * naive/Hysteria2/TUIC server must not travel through the tunnel that leads to it — that is a
+     * loop.
      */
-    private fun naiveOwnAddress(server: Server?, viaServer: Boolean): Pair<List<String>, List<String>> {
-        if (!viaServer || server == null || server.protocol != Server.NAIVE) {
+    private fun localOwnAddress(server: Server?, viaServer: Boolean): Pair<List<String>, List<String>> {
+        if (!viaServer || server == null) {
+            return emptyList<String>() to emptyList()
+        }
+        if (server.protocol != Server.NAIVE &&
+            server.protocol != Server.HYSTERIA2 &&
+            server.protocol != Server.TUIC
+        ) {
             return emptyList<String>() to emptyList()
         }
         val host = server.host.trim()
@@ -768,6 +781,97 @@ class ProxyService : Service() {
             runCatching { proc.waitFor() }
         }
         naive = null
+    }
+
+    /**
+     * Start the sing-box client for a Hysteria2/TUIC server and return the SOCKS port it serves on
+     * loopback.
+     *
+     * Same arrangement as mieru and naive: the process is `libsingbox.so` from the native library
+     * directory, its config is written per start, and xray dials the password-protected door it
+     * opens on loopback. One binary speaks both protocols, so only the outbound type in the config
+     * changes between them.
+     */
+    private fun startSingBox(server: Server, user: String, password: String): Int {
+        val binary = File(applicationInfo.nativeLibraryDir, "libsingbox.so")
+        require(binary.exists()) { tr("в приложении нет клиента sing-box (libsingbox.so)") }
+        stopSingBox()
+        val socksPort = singBoxSocksPort(Store(this).port)
+        val configFile = File(filesDir, "sing-box.json")
+            .apply {
+                writeText(
+                    SingBox.clientConfig(server, socksPort, user, password, dnsServers()).toString(),
+                )
+            }
+        val builder = ProcessBuilder(binary.absolutePath, "run", "-c", configFile.absolutePath)
+        // same reason as for mieru and naive: none of these clients gets the phone's zone
+        builder.environment()["TZ"] = java.util.TimeZone.getDefault().id
+        builder.redirectErrorStream(true)
+        val proc = builder.start()
+        singBox = proc
+        State.log(tr("{}: старт, socks={}, {}:{}", server.protocol, socksPort, server.host, server.port))
+        Thread {
+            runCatching {
+                proc.inputStream.bufferedReader().forEachLine { line ->
+                    State.log("${server.protocol}: $line")
+                    if (line.contains("\"level\":\"error\"", ignoreCase = true) ||
+                        line.contains("\"level\":\"fatal\"", ignoreCase = true)
+                    ) {
+                        State.error = line.trim()
+                    }
+                }
+            }
+            if (singBox === proc) singBox = null
+            State.log(
+                tr("{}: клиент остановился (код {})", server.protocol, runCatching { proc.waitFor() }.getOrDefault(-999)),
+            )
+        }.apply { isDaemon = true; start() }
+
+        val deadline = System.currentTimeMillis() + 5_000
+        var open = false
+        while (!open && System.currentTimeMillis() < deadline) {
+            open = runCatching {
+                java.net.Socket().use {
+                    it.connect(java.net.InetSocketAddress(Config.LISTEN, socksPort), 300)
+                }
+                true
+            }.getOrDefault(false)
+            if (!open) Thread.sleep(100)
+        }
+        if (!open) {
+            State.log(
+                tr("{}: клиент не открыл порт {} за 5 секунд ", server.protocol, socksPort) +
+                    tr("(процесс {})", if (proc.isAlive) "жив" else "умер"),
+            )
+        }
+        return if (open) socksPort else -socksPort
+    }
+
+    /**
+     * The DNS servers of the current network, for the sing-box config.
+     *
+     * A standalone sing-box on Android has no /etc/resolv.conf: its local resolver falls back to
+     * 127.0.0.1:53 and every lookup fails. Android already knows the network's servers — this is
+     * the same resolver the kernel asks through netd.
+     */
+    private fun dnsServers(): List<String> = runCatching {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        val network = cm?.activeNetwork
+        val props = cm?.getLinkProperties(network)
+        props?.dnsServers?.filterNotNull()
+            ?.filterNot { it.isLinkLocalAddress }
+            ?.mapNotNull { it.hostAddress }
+            ?.filter { it.isNotBlank() }
+            ?.distinct()
+            ?: emptyList()
+    }.getOrDefault(emptyList())
+
+    private fun stopSingBox() {
+        singBox?.let { proc ->
+            runCatching { proc.destroy() }
+            runCatching { proc.waitFor() }
+        }
+        singBox = null
     }
 
     /**
@@ -1142,6 +1246,7 @@ class ProxyService : Service() {
         kernel = null
         stopMieru()
         stopNaive()
+        stopSingBox()
         reader = null
         State.running = false
         State.ready = false
@@ -1428,6 +1533,9 @@ class ProxyService : Service() {
          * means two different things is a bug waiting for the day they do.
          */
         fun naiveSocksPort(userPort: Int): Int = shiftPort(userPort, 300)
+
+        /** The loopback SOCKS door of the sing-box client (Hysteria2, TUIC); its own shift again. */
+        fun singBoxSocksPort(userPort: Int): Int = shiftPort(userPort, 400)
 
         private fun shiftPort(base: Int, shift: Int): Int {
             val value = base + shift

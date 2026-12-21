@@ -34,6 +34,9 @@ VPN icon those apps check for. Banks and government services will refuse to work
 - imports a **naive** link — `naive+https://user:pass@host:port#name`, as the clients that embed
   NaiveProxy write it — and runs the naive client the same way mieru runs: beside the kernel, on a
   loopback SOCKS door, with the routing untouched;
+- imports **Hysteria2** (`hysteria2://password@host:port?sni=…#name`, also `hy2://`) and **TUIC**
+  (`tuic://uuid:password@host:port?sni=…#name`) links and runs them the same way: a local sing-box
+  client (`libsingbox.so`) opens a loopback SOCKS door and xray carries traffic into it;
 - two domain lists decide the route: "direct" (always bypass the server) and "always through the
   server" (wins over the first one, so `ru` direct plus `2ip.ru` proxied works as written);
 - optionally downloads geoip.dat/geosite.dat from one of three sources (Loyalsoldier, runetfreedom,

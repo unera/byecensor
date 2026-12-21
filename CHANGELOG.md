@@ -2,6 +2,19 @@
 
 Releases are tagged `vX.Y.Z`. Entries here are the source of the GitHub release notes.
 
+## 0.34.9
+
+- Hysteria2 and TUIC could not resolve their server name on Android: sing-box read /etc/resolv.conf,
+  which is absent there, and fell back to 127.0.0.1:53. The app now passes the DNS servers of the
+  current network (from ConnectivityManager) in the sing-box config and sets `domain_resolver`.
+
+## 0.34.8
+
+- Hysteria2 and TUIC servers: `hysteria2://` (also `hy2://`) and `tuic://` links are imported and
+  carried by a local sing-box client (`libsingbox.so`, built from source with only the QUIC
+  outbounds), started the same way as mieru and naive: xray dials its loopback SOCKS door, so
+  routing, domain lists and counters stay where they were.
+
 ## 0.34.7
 
 - mieru servers are no longer resolved by the app: the client gets the profile with the hostname and

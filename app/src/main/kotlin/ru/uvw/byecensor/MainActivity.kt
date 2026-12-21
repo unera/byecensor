@@ -820,6 +820,24 @@ class MainActivity : AppCompatActivity() {
                 ).show()
             }
         }
+        if (server.protocol == Server.HYSTERIA2) {
+            action(tr("Скопировать ссылку hysteria2")) {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("hysteria2", server.hysteria2Link()))
+                android.widget.Toast.makeText(
+                    this, tr("ссылка скопирована"), android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+        if (server.protocol == Server.TUIC) {
+            action(tr("Скопировать ссылку tuic")) {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("tuic", server.tuicLink()))
+                android.widget.Toast.makeText(
+                    this, tr("ссылка скопирована"), android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
         action(tr("Проверить сервер")) {
             pending(tr("проверяю uplink…"))
             setProbesBusy(true)

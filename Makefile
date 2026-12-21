@@ -1,17 +1,18 @@
 # Native libraries of the app, built from source.
 #
-# Each of the four is either a git submodule under third_party/ (pinned to the version the app
-# ships) or our own C source in app/src/main/cpp.  The build is keyed by the source revision: a
-# library that is already in jniLibs and was built from the current tree is not rebuilt; a moved
-# submodule or an edited source file is what makes it rebuild.  The binaries are never committed —
-# the build puts them where the Gradle build expects them:
+# Each of the five is either a git submodule under third_party/ (pinned to the version the app
+# ships), a source archive fetched by its scripts/fetch-*.sh, or our own C source in
+# app/src/main/cpp.  The build is keyed by the source revision: a library that is already in
+# jniLibs and was built from the current tree is not rebuilt; a moved submodule or an edited
+# source file is what makes it rebuild.  The binaries are never committed — the build puts them
+# where the Gradle build expects them:
 #
-#   make            — all four libraries into app/src/main/jniLibs/arm64-v8a
+#   make            — all five libraries into app/src/main/jniLibs/arm64-v8a
 #   make clean      — drop the built libraries and their state
 #
 # Requirements: Go (the toolchain Go asks for is downloaded automatically), the Android NDK in
-# $ANDROID_HOME/ndk or $ANDROID_NDK_HOME (xray and mieru are built with cgo so DNS works on
-# Android, fdpass is C), and ninja + pkg-config + ccache for naive.
+# $ANDROID_HOME/ndk or $ANDROID_NDK_HOME (xray, mieru and sing-box are built with cgo so DNS works
+# on Android, fdpass is C), and ninja + pkg-config + ccache for naive.
 
 SHELL := /bin/sh
 ROOT  := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
@@ -32,20 +33,23 @@ xray_rev   := $(shell git -C $(ROOT)/third_party/xray-core rev-parse --short HEA
 mieru_rev  := $(shell git -C $(ROOT)/third_party/mieru rev-parse --short HEAD 2>/dev/null)-$(call dirty,third_party/mieru)
 naive_rev  := $(shell git -C $(ROOT)/third_party/naiveproxy rev-parse --short HEAD 2>/dev/null)-$(call dirty,third_party/naiveproxy)
 fdpass_rev := $(shell cat $(ROOT)/app/src/main/cpp/fdpass.c 2>/dev/null | sha256sum | cut -c1-12)
+SINGBOX_VERSION := 1.14.10
 
 XRAY_STAMP   := $(STATE)/libxray-$(xray_rev).stamp
 MIERU_STAMP  := $(STATE)/libmieru-$(mieru_rev).stamp
 NAIVE_STAMP  := $(STATE)/libnaive-$(naive_rev).stamp
 FDPASS_STAMP := $(STATE)/libfdpass-$(fdpass_rev).stamp
+SINGBOX_STAMP := $(STATE)/libsingbox-$(SINGBOX_VERSION).stamp
 
-.PHONY: all clean libs xray mieru naive fdpass
+.PHONY: all clean libs xray mieru naive fdpass singbox
 all: libs
 
-libs: xray mieru naive fdpass
+libs: xray mieru naive fdpass singbox
 xray: $(XRAY_STAMP)
 mieru: $(MIERU_STAMP)
 naive: $(NAIVE_STAMP)
 fdpass: $(FDPASS_STAMP)
+singbox: $(SINGBOX_STAMP)
 
 $(XRAY_STAMP):
 	@[ -d $(ROOT)/third_party/xray-core ] || { echo "нет third_party/xray-core: git submodule update --init --depth 1"; exit 1; }
@@ -92,6 +96,11 @@ $(FDPASS_STAMP):
 	$(ROOT)/scripts/build-fdpass.sh
 	@touch $@
 
+$(SINGBOX_STAMP):
+	@mkdir -p $(JNI) $(STATE)
+	SINGBOX_VERSION=$(SINGBOX_VERSION) $(ROOT)/scripts/fetch-singbox.sh
+	@touch $@
+
 clean:
 	rm -rf $(STATE)
-	rm -f $(JNI)/libxray.so $(JNI)/libmieru.so $(JNI)/libnaive.so $(JNI)/libfdpass.so
+	rm -f $(JNI)/libxray.so $(JNI)/libmieru.so $(JNI)/libnaive.so $(JNI)/libfdpass.so $(JNI)/libsingbox.so

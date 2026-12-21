@@ -1116,6 +1116,8 @@ class SectionActivity : AppCompatActivity() {
             add(tr("Изменить ссылку"))
             if (server.protocol == Server.MIERU) add(tr("Скопировать ссылку mieru"))
             if (server.protocol == Server.NAIVE) add(tr("Скопировать ссылку naive"))
+            if (server.protocol == Server.HYSTERIA2) add(tr("Скопировать ссылку hysteria2"))
+            if (server.protocol == Server.TUIC) add(tr("Скопировать ссылку tuic"))
             add(tr("Забыть"))
         }
         AlertDialog.Builder(this)
@@ -1143,6 +1145,16 @@ class SectionActivity : AppCompatActivity() {
                     tr("Скопировать ссылку naive") -> {
                         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("naive", server.naiveLink()))
+                        toast(tr("ссылка скопирована"))
+                    }
+                    tr("Скопировать ссылку hysteria2") -> {
+                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("hysteria2", server.hysteria2Link()))
+                        toast(tr("ссылка скопирована"))
+                    }
+                    tr("Скопировать ссылку tuic") -> {
+                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("tuic", server.tuicLink()))
                         toast(tr("ссылка скопирована"))
                     }
                     else -> forget(server)
@@ -1316,7 +1328,7 @@ class SectionActivity : AppCompatActivity() {
         j(tr("сервер — {}", serverCheck.text))
 
         val active = selected?.id == server.id && ProxyService.State.running && ProxyService.State.ready
-        val xrayProtocol = server.protocol != Server.MIERU && server.protocol != Server.NAIVE
+        val xrayProtocol = !Server.isLocalClient(server.protocol)
         var proxyText = tr("пропуск")
         var speedText = tr("пропуск")
         var quicText = tr("пропуск")

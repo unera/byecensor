@@ -40,8 +40,8 @@ object Config {
      * @param directDomains - domains that must not go through the server (`ru` covers a country).
      * @param viaServer - false means everything goes direct, which is a proxy that is up and unused.
      * @param apiPort - where the stats API listens on loopback; 0 turns the counters off.
-     * @param uplinkPort - the loopback SOCKS door of the local client (mieru or naive); required
-     *   with a mieru/naive server, ignored otherwise.
+     * @param uplinkPort - the loopback SOCKS door of the local client (mieru, naive, hysteria2 or
+     *   tuic); required with such a server, ignored otherwise.
      * @param directDomains2 - names of the servers this app talks to itself (the mieru client's
      *   server). They are routed direct and before every other rule: sending them through the
      *   proxy would send the connection to the uplink back into the uplink.
@@ -306,7 +306,7 @@ object Config {
         uplinkUser: String = "",
         uplinkPass: String = "",
     ): JSONObject {
-        if (server.protocol != Server.MIERU && server.protocol != Server.NAIVE) {
+        if (!Server.isLocalClient(server.protocol)) {
             return server.outbound(mux)
         }
         require(uplinkPort in 1024..65535) {

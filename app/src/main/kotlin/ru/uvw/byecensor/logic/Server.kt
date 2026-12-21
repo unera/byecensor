@@ -15,8 +15,9 @@ import java.util.Base64
  * issue is still open, and `naive+https://user:pass@host:port#name` is what the clients that do
  * understand naive agree on — a bare `naive://` means the same and is taken too). A mieru profile
  * also still arrives as the JSON the mieru client reads, so the same parser takes that too;
- * [MIERU] and [NAIVE] mark the protocols whose kernel is a local process this app starts itself,
- * not a server xray dials.
+ * `hysteria2://` (or `hy2://`) and `tuic://` carry the two QUIC protocols with the same shape the
+ * other clients write. [MIERU], [NAIVE], [HYSTERIA2] and [TUIC] mark the protocols whose kernel is
+ * a local process this app starts itself, not a server xray dials.
  *
  * Parsing lives here, pure, so the rules are testable without a phone: what counts as a valid
  * link, what the remark is, which fields each protocol needs.
@@ -45,7 +46,10 @@ data class Server(
      * firefox one still slips through, and a saved server must be editable to say so.
      */
     val fingerprint: String = "",
-    /** mieru user name. The password of the same pair is [secret], as for every other protocol. */
+    /**
+     * The first half of a credential pair where the protocol has one: mieru user name, TUIC uuid.
+     * The password of the same pair is [secret], as for every other protocol.
+     */
     val user: String = "",
     /**
      * The mieru profile exactly as it was pasted, JSON and all.
@@ -64,6 +68,9 @@ data class Server(
         }
         require(protocol != NAIVE) {
             tr("у naive нет аутбаунда xray: трафик в него несёт локальный клиент")
+        }
+        require(protocol != HYSTERIA2 && protocol != TUIC) {
+            tr("у этого протокола нет аутбаунда xray: трафик в него несёт локальный клиент")
         }
         val outbound = JSONObject().put("tag", "proxy").put("protocol", protocol)
         // Mux keeps one connection for every stream instead of opening a new one per request:
@@ -191,6 +198,8 @@ data class Server(
             // visible in, while [mierusLink] is the short share link for handing to another client
             MIERU -> mieruProfile()
             NAIVE -> naiveLink()
+            HYSTERIA2 -> hysteria2Link()
+            TUIC -> tuicLink()
             else -> ""
         }
     }
@@ -323,6 +332,26 @@ data class Server(
         return "$scheme://$auth@${address()}$remark"
     }
 
+    /**
+     * The server as a Hysteria2 share link: `hysteria2://password@host:port?sni=…#name`, the shape
+     * v2rayN and friends write.
+     */
+    fun hysteria2Link(): String {
+        val remark = if (name.isBlank()) "" else "#" + encodedUser(name)
+        val query = if (sni.isNotBlank()) "?sni=" + encodedUser(sni) else ""
+        return "hysteria2://${encodedUser(secret)}@${address()}$query$remark"
+    }
+
+    /**
+     * The server as a TUIC share link: `tuic://uuid:password@host:port?sni=…#name`.
+     */
+    fun tuicLink(): String {
+        val auth = "${encodedUser(user)}:${encodedUser(secret)}"
+        val remark = if (name.isBlank()) "" else "#" + encodedUser(name)
+        val query = if (sni.isNotBlank()) "?sni=" + encodedUser(sni) else ""
+        return "tuic://$auth@${address()}$query$remark"
+    }
+
     /** Percent-encode a user, password or remark for the userinfo part of a URL. */
     private fun encodedUser(value: String): String =
         URLEncoder.encode(value, "UTF-8").replace("+", "%20")
@@ -333,6 +362,16 @@ data class Server(
 
         /** The protocol name of a naive server: also a local client process, like mieru. */
         const val NAIVE = "naive"
+
+        /** Hysteria 2 over QUIC: a local sing-box client, started the same way as mieru and naive. */
+        const val HYSTERIA2 = "hysteria2"
+
+        /** TUIC over QUIC: the same local sing-box client, its own outbound type. */
+        const val TUIC = "tuic"
+
+        /** Whether the protocol's kernel is a process this app starts itself, not xray's own dial. */
+        fun isLocalClient(protocol: String): Boolean =
+            protocol == MIERU || protocol == NAIVE || protocol == HYSTERIA2 || protocol == TUIC
 
         /** A dotted quad. Anything else in `ipAddress` is treated as a name — see [mieruServerAddresses]. */
         private val IP_LITERAL = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
@@ -350,6 +389,9 @@ data class Server(
                 link.startsWith("mieru://", true) -> parseMieru(link)
                 link.startsWith("naive+", true) || link.startsWith("naive://", true) ->
                     listOfNotNull(parseNaive(link))
+                link.startsWith("hysteria2://", true) || link.startsWith("hy2://", true) ->
+                    listOfNotNull(parseHysteria2(link))
+                link.startsWith("tuic://", true) -> listOfNotNull(parseTuic(link))
                 link.startsWith("vless://", true) -> listOfNotNull(parseVless(link))
                 link.startsWith("vmess://", true) -> listOfNotNull(parseVmess(link))
                 link.startsWith("trojan://", true) -> listOfNotNull(parseTrojan(link))
@@ -589,6 +631,70 @@ data class Server(
                 secret = password,
                 user = user,
                 transport = proto,
+            )
+        }
+
+        /**
+         * A Hysteria2 link: `hysteria2://password@host:port/?sni=…#name` (`hy2://` is the same).
+         *
+         * The userinfo is the server's password: Hysteria2 has no user name of its own, the
+         * app's own server keeps the name in the config only for the journal. The query is read
+         * for `sni` alone — obfs and bandwidth hints are not settings this screen has, and the
+         * server is expected to work without them.
+         */
+        private fun parseHysteria2(link: String): Server? {
+            val body = link.substringAfter("://")
+            val fragment = body.substringAfter('#', "")
+            val rest = body.substringBefore('?').substringBefore('#')
+            val (auth, hostPort) = splitOnce(rest, '@') ?: return null
+            val password = runCatching { URLDecoder.decode(auth, "UTF-8") }.getOrDefault(auth)
+            if (password.isBlank()) return null
+            val (host, port) = hostPortOf(hostPort) ?: return null
+            val params = queryOf(body.substringAfter('?', "").substringBefore('#'))
+            val decoded = runCatching { URLDecoder.decode(fragment, "UTF-8") }.getOrDefault(fragment)
+            val title = decoded.ifBlank { "$host:$port" }
+            return Server(
+                id = "$HYSTERIA2:$title:${password.hashCode()}:$host:$port",
+                name = title,
+                protocol = HYSTERIA2,
+                host = host,
+                port = port,
+                secret = password,
+                transport = "quic",
+                security = "tls",
+                sni = params["sni"] ?: "",
+            )
+        }
+
+        /**
+         * A TUIC link: `tuic://uuid:password@host:port/?sni=…#name`.
+         *
+         * The uuid is kept in [user] and the password in [secret], the same pair shape as mieru.
+         */
+        private fun parseTuic(link: String): Server? {
+            val body = link.substringAfter("://")
+            val fragment = body.substringAfter('#', "")
+            val rest = body.substringBefore('?').substringBefore('#')
+            val (auth, hostPort) = splitOnce(rest, '@') ?: return null
+            val (rawUuid, rawPass) = splitOnce(auth, ':') ?: return null
+            val uuid = runCatching { URLDecoder.decode(rawUuid, "UTF-8") }.getOrDefault(rawUuid)
+            val password = runCatching { URLDecoder.decode(rawPass, "UTF-8") }.getOrDefault(rawPass)
+            if (uuid.isBlank() || password.isBlank()) return null
+            val (host, port) = hostPortOf(hostPort) ?: return null
+            val params = queryOf(body.substringAfter('?', "").substringBefore('#'))
+            val decoded = runCatching { URLDecoder.decode(fragment, "UTF-8") }.getOrDefault(fragment)
+            val title = decoded.ifBlank { "$host:$port" }
+            return Server(
+                id = "$TUIC:$title:${(uuid + password).hashCode()}:$host:$port",
+                name = title,
+                protocol = TUIC,
+                host = host,
+                port = port,
+                secret = password,
+                user = uuid,
+                transport = "quic",
+                security = "tls",
+                sni = params["sni"] ?: "",
             )
         }
 
