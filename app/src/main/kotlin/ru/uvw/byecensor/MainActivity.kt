@@ -981,38 +981,6 @@ class MainActivity : AppCompatActivity() {
     private fun withPrefix(text: String): String =
         if (text.startsWith(tr("ошибка"), ignoreCase = true)) text else tr("ошибка: {}", text)
 
-    /**
-     * WhatsApp doors: silent when they answer, red and explicit when they do not.
-     *
-     * A working door needs no line — the operator pressed "test" to learn about a problem, not
-     * to read that everything is fine twice.
-     */
-    private fun whatsappFailures(): String {
-        val chat = store.waChatPort
-        val media = store.waMediaPort
-        if (chat <= 0 && media <= 0) return ""
-        val parts = mutableListOf<String>()
-        if (chat > 0) {
-            val answer = Probe.whatsappPort(chat, expectOwnCertificate = true)
-            if (!answer.ok) parts += tr("WA чат {}: ", chat) + withPrefix(answer.text)
-        }
-        if (media > 0) {
-            val answer = Probe.whatsappPort(media, expectOwnCertificate = false)
-            if (!answer.ok) parts += tr("WA медиа {}: ", media) + withPrefix(answer.text)
-        }
-        return parts.joinToString("\n")
-    }
-
-    /**
-     * The line to show after a run: the check's own verdict, or the WhatsApp doors' complaint.
-     * A failure anywhere decides the colour, because red is the only signal that needs acting on.
-     */
-    private fun combine(answer: Probe.Result, failures: String): Probe.Result = when {
-        failures.isEmpty() -> answer
-        answer.ok -> Probe.Result(false, failures)
-        else -> Probe.Result(false, answer.text + "\n" + failures)
-    }
-
     /** Download the configured file through the tunnel and report the rate. */
     private fun testSpeed() {
         if (!ProxyService.State.ready) {
@@ -1191,19 +1159,40 @@ class MainActivity : AppCompatActivity() {
                 if (finishProbeRun(run)) showResult(answer)
             }
         }.apply { isDaemon = true }.start()
+    }
 
-        // The WhatsApp doors get their own thread: they are a different question, and one slow
-        // door must not hold hostage the answer about the proxy itself.
+    /**
+     * The WhatsApp doors on their own, away from the proxy test: the two answers are independent
+     * (the proxy can be fine while a door is dead, and the other way round), so one result must
+     * not bury the other. Shown only while at least one door is configured.
+     */
+    private fun testWhatsapp() {
+        val chat = store.waChatPort
+        val media = store.waMediaPort
+        if (chat <= 0 && media <= 0) {
+            result.text = tr("порты WhatsApp выключены")
+            return
+        }
+        pending(tr("проверяю прокси WhatsApp…"))
+        setProbesBusy(true)
         Thread {
-            val failures = try {
-                whatsappFailures()
-            } catch (error: Throwable) {
-                tr("проверка входов WhatsApp сорвалась: ") + (error.message ?: error.javaClass.simpleName)
+            val parts = mutableListOf<String>()
+            var ok = true
+            if (chat > 0) {
+                val answer = runCatching { Probe.whatsappPort(chat, expectOwnCertificate = true) }
+                    .getOrElse { Probe.Result(false, it.message ?: it.javaClass.simpleName) }
+                ok = ok && answer.ok
+                parts += tr("WA чат {}: ", chat) + if (answer.ok) answer.text else withPrefix(answer.text)
             }
-            if (failures.isNotEmpty()) {
-                ProxyService.State.log(tr("проба WA: {}", failures.replace('\n', ' ')))
-                runOnUiThread { if (run == probeRun) showResult(Probe.Result(false, failures)) }
+            if (media > 0) {
+                val answer = runCatching { Probe.whatsappPort(media, expectOwnCertificate = false) }
+                    .getOrElse { Probe.Result(false, it.message ?: it.javaClass.simpleName) }
+                ok = ok && answer.ok
+                parts += tr("WA медиа {}: ", media) + if (answer.ok) answer.text else withPrefix(answer.text)
             }
+            val text = parts.joinToString("\n")
+            ProxyService.State.log(tr("проба WA: {}", text.replace('\n', ' ')))
+            runOnUiThread { showResult(Probe.Result(ok, text)) }
         }.apply { isDaemon = true }.start()
     }
 
@@ -1240,16 +1229,20 @@ class MainActivity : AppCompatActivity() {
 
     /** The tests in one menu: which one is wanted is the operator's question, not ours. */
     private fun probeMenu() {
-        val items = arrayOf(tr("проверить сервер"), tr("проверить прокси"), tr("скорость"), tr("проверить QUIC"))
+        // ByeDPI has no server to check: the question "is the server reachable" has no meaning
+        // there, the only real test is the proxy one (and it goes through byedpi).
+        val names = mutableListOf(tr("проверить прокси"), tr("скорость"), tr("проверить QUIC"))
+        val actions = mutableListOf<() -> Unit>({ testProxy() }, { testSpeed() }, { testQuic() })
+        if (store.waChatPort > 0 || store.waMediaPort > 0) {
+            names.add(1, tr("проверить whatsapp-прокси"))
+            actions.add(1, { testWhatsapp() })
+        }
+        if (store.selected()?.protocol != Server.BYEDPI) {
+            names.add(0, tr("проверить сервер"))
+            actions.add(0, { testUplink() })
+        }
         AlertDialog.Builder(this)
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> testUplink()
-                    1 -> testProxy()
-                    2 -> testSpeed()
-                    else -> testQuic()
-                }
-            }
+            .setItems(names.toTypedArray()) { _, which -> actions[which]() }
             .show()
     }
 

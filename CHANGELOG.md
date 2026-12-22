@@ -2,6 +2,18 @@
 
 Releases are tagged `vX.Y.Z`. Entries here are the source of the GitHub release notes.
 
+## 0.36.3
+
+- The WhatsApp check moved out of "проверить прокси" into its own menu item "проверить
+  whatsapp-прокси" (shown only while a WhatsApp port is configured): the proxy and the WhatsApp
+  doors are independent answers and no longer overwrite each other. Both doors report their own
+  line with the measured time or the error.
+
+## 0.36.2
+
+- With ByeDPI selected the main "test" menu no longer offers "проверить сервер": there is no
+  server to check there.
+
 ## 0.36.1
 
 - The Servers screen re-renders when you come back from the ByeDPI parameter search: the applied

@@ -617,5 +617,8 @@ internal object I18nEn {
         "список стратегий пуст" to "the strategy list is empty",
         "проверка: 0/{}" to "test: 0/{}",
         "проверяю {}/{}: {}" to "checking {}/{}: {}",
+        "проверить whatsapp-прокси" to "test the WhatsApp proxy",
+        "проверяю прокси WhatsApp…" to "checking the WhatsApp proxy…",
+        "порты WhatsApp выключены" to "WhatsApp ports are off",
     )
 }
