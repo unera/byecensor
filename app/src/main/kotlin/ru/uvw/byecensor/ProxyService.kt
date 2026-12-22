@@ -20,6 +20,7 @@ import ru.uvw.byecensor.logic.Geo
 import ru.uvw.byecensor.logic.Mieru
 import ru.uvw.byecensor.logic.Probe
 import ru.uvw.byecensor.logic.Server
+import ru.uvw.byecensor.logic.AmneziaWg
 import ru.uvw.byecensor.logic.SingBox
 import ru.uvw.byecensor.logic.Traffic
 import ru.uvw.byecensor.store.Store
@@ -51,6 +52,8 @@ class ProxyService : Service() {
     private var naive: Process? = null
     /** The sing-box client, while a Hysteria2 or TUIC server is the chosen uplink. */
     private var singBox: Process? = null
+    /** The awgsocks client, while an AmneziaWG server is the chosen uplink. */
+    private var awg: Process? = null
     /**
      * Kept while the kernel runs.
      *
@@ -529,6 +532,8 @@ class ProxyService : Service() {
             viaServer && server != null &&
                 (server.protocol == Server.HYSTERIA2 || server.protocol == Server.TUIC) ->
                 startSingBox(server, doorUser, doorPass)
+            viaServer && server != null && server.protocol == Server.AMNEZIAWG ->
+                startAwg(server, doorUser, doorPass)
             else -> 0
         }
         // A client that did not open its door (usually because the name did not resolve in the
@@ -678,7 +683,8 @@ class ProxyService : Service() {
         }
         if (server.protocol != Server.NAIVE &&
             server.protocol != Server.HYSTERIA2 &&
-            server.protocol != Server.TUIC
+            server.protocol != Server.TUIC &&
+            server.protocol != Server.AMNEZIAWG
         ) {
             return emptyList<String>() to emptyList()
         }
@@ -872,6 +878,73 @@ class ProxyService : Service() {
             runCatching { proc.waitFor() }
         }
         singBox = null
+    }
+
+    /**
+     * Start the awgsocks client (AmneziaWG over a userspace TCP/IP stack) and return its loopback
+     * SOCKS port. Same shape as sing-box: config per start, the door is password-protected.
+     */
+    private fun startAwg(server: Server, user: String, password: String): Int {
+        val binary = File(applicationInfo.nativeLibraryDir, "libawgsocks.so")
+        require(binary.exists()) { tr("в приложении нет клиента awg (libawgsocks.so)") }
+        stopAwg()
+        val socksPort = awgSocksPort(Store(this).port)
+        val configFile = File(filesDir, "awg.json")
+            .apply { writeText(AmneziaWg.clientConfig(server, socksPort, user, password).toString()) }
+        val builder = ProcessBuilder(binary.absolutePath, configFile.absolutePath)
+        builder.environment()["TZ"] = java.util.TimeZone.getDefault().id
+        builder.redirectErrorStream(true)
+        val proc = builder.start()
+        awg = proc
+        State.log(tr("amneziawg: старт, socks={}, {}:{}", socksPort, server.host, server.port))
+        Thread {
+            runCatching {
+                proc.inputStream.bufferedReader().forEachLine { line ->
+                    State.log("amneziawg: $line")
+                    // only a startup failure of the client itself is an error of the tunnel:
+                    // a failed dial of some site is ordinary traffic and must not stick as
+                    // State.error (it is never cleared)
+                    if (line.startsWith("uapi:") || line.startsWith("up:") ||
+                        line.startsWith("listen:") || line.startsWith("netstack:") ||
+                        line.startsWith("no addresses") || line.startsWith("user/password") ||
+                        line.contains("panic", ignoreCase = true)
+                    ) {
+                        State.error = line.trim()
+                    }
+                }
+            }
+            if (awg === proc) awg = null
+            State.log(
+                tr("amneziawg: клиент остановился (код {})", runCatching { proc.waitFor() }.getOrDefault(-999)),
+            )
+        }.apply { isDaemon = true; start() }
+
+        val deadline = System.currentTimeMillis() + 5_000
+        var open = false
+        while (!open && System.currentTimeMillis() < deadline) {
+            open = runCatching {
+                java.net.Socket().use {
+                    it.connect(java.net.InetSocketAddress(Config.LISTEN, socksPort), 300)
+                }
+                true
+            }.getOrDefault(false)
+            if (!open) Thread.sleep(100)
+        }
+        if (!open) {
+            State.log(
+                tr("amneziawg: клиент не открыл порт {} за 5 секунд ", socksPort) +
+                    tr("(процесс {})", if (proc.isAlive) "жив" else "умер"),
+            )
+        }
+        return if (open) socksPort else -socksPort
+    }
+
+    private fun stopAwg() {
+        awg?.let { proc ->
+            runCatching { proc.destroy() }
+            runCatching { proc.waitFor() }
+        }
+        awg = null
     }
 
     /**
@@ -1247,6 +1320,7 @@ class ProxyService : Service() {
         stopMieru()
         stopNaive()
         stopSingBox()
+        stopAwg()
         reader = null
         State.running = false
         State.ready = false
@@ -1536,6 +1610,9 @@ class ProxyService : Service() {
 
         /** The loopback SOCKS door of the sing-box client (Hysteria2, TUIC); its own shift again. */
         fun singBoxSocksPort(userPort: Int): Int = shiftPort(userPort, 400)
+
+        /** The loopback SOCKS door of the awgsocks client (AmneziaWG); its own shift again. */
+        fun awgSocksPort(userPort: Int): Int = shiftPort(userPort, 500)
 
         private fun shiftPort(base: Int, shift: Int): Int {
             val value = base + shift

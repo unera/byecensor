@@ -69,7 +69,7 @@ data class Server(
         require(protocol != NAIVE) {
             tr("у naive нет аутбаунда xray: трафик в него несёт локальный клиент")
         }
-        require(protocol != HYSTERIA2 && protocol != TUIC) {
+        require(protocol != HYSTERIA2 && protocol != TUIC && protocol != AMNEZIAWG) {
             tr("у этого протокола нет аутбаунда xray: трафик в него несёт локальный клиент")
         }
         val outbound = JSONObject().put("tag", "proxy").put("protocol", protocol)
@@ -200,6 +200,7 @@ data class Server(
             NAIVE -> naiveLink()
             HYSTERIA2 -> hysteria2Link()
             TUIC -> tuicLink()
+            AMNEZIAWG -> raw.trim() + "\n"
             else -> ""
         }
     }
@@ -369,9 +370,13 @@ data class Server(
         /** TUIC over QUIC: the same local sing-box client, its own outbound type. */
         const val TUIC = "tuic"
 
+        /** AmneziaWG: a WireGuard-profile with obfuscation, carried by the awgsocks client. */
+        const val AMNEZIAWG = "amneziawg"
+
         /** Whether the protocol's kernel is a process this app starts itself, not xray's own dial. */
         fun isLocalClient(protocol: String): Boolean =
-            protocol == MIERU || protocol == NAIVE || protocol == HYSTERIA2 || protocol == TUIC
+            protocol == MIERU || protocol == NAIVE || protocol == HYSTERIA2 || protocol == TUIC ||
+                protocol == AMNEZIAWG
 
         /** A dotted quad. Anything else in `ipAddress` is treated as a name — see [mieruServerAddresses]. */
         private val IP_LITERAL = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
@@ -392,6 +397,12 @@ data class Server(
                 link.startsWith("hysteria2://", true) || link.startsWith("hy2://", true) ->
                     listOfNotNull(parseHysteria2(link))
                 link.startsWith("tuic://", true) -> listOfNotNull(parseTuic(link))
+                AmneziaWg.looksLikeConfig(link) -> listOfNotNull(AmneziaWg.server(link))
+                link.startsWith("vpn://", true) ->
+                    listOfNotNull(AmneziaWg.decodeVpnLink(link)?.let { AmneziaWg.server(it.conf, it.name) })
+                link.startsWith("amneziawg://", true) || link.startsWith("awg://", true) ||
+                    link.startsWith("wireguard://", true) || link.startsWith("wg://", true) ->
+                    listOfNotNull(AmneziaWg.decodeSchemeLink(link)?.let { AmneziaWg.server(it.conf, it.name) })
                 link.startsWith("vless://", true) -> listOfNotNull(parseVless(link))
                 link.startsWith("vmess://", true) -> listOfNotNull(parseVmess(link))
                 link.startsWith("trojan://", true) -> listOfNotNull(parseTrojan(link))
@@ -405,11 +416,15 @@ data class Server(
         fun parse(text: String): Server? = parseMany(text).firstOrNull()
 
         /** Every server found in a pasted text: subscription bodies are one link per line. */
-        fun parseAll(text: String): List<Server> = text.lineSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .flatMap { parseMany(it) }
-            .toList()
+        fun parseAll(text: String): List<Server> {
+            // a .conf is a multi-line document, not a list of links
+            if (AmneziaWg.looksLikeConfig(text)) return listOfNotNull(AmneziaWg.server(text))
+            return text.lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .flatMap { parseMany(it) }
+                .toList()
+        }
 
         /**
          * mieru profiles out of pasted JSON.

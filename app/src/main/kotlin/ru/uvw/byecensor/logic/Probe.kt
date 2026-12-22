@@ -76,7 +76,17 @@ object Probe {
      * This cannot prove the proxy will work — the server may reject the key — but it proves the
      * network path, which is the first thing to rule out.
      */
+    /** Protocol whose client speaks UDP only: a TCP connect to its port says nothing about it. */
+    fun udpOnly(protocol: String): Boolean =
+        protocol == Server.AMNEZIAWG || protocol == Server.HYSTERIA2 || protocol == Server.TUIC
+
     fun server(server: Server, timeoutMs: Int = 3500, attempts: Int = 3): Result {
+        // AmneziaWG, Hysteria2 and TUIC live on UDP only: a TCP connect proves nothing about them
+        // (a direct port answers with ICMP port unreachable, and a shared :443 is some other
+        // service's listener). They are checked through the tunnel instead — see uplink().
+        if (udpOnly(server.protocol)) {
+            return Result(false, tr("{}:{} — UDP-протокол: проверка только через туннель", server.host, server.port))
+        }
         var last = ""
         repeat(attempts) { attempt ->
             val started = System.currentTimeMillis()
@@ -97,6 +107,22 @@ object Probe {
             if (attempt < attempts - 1) Thread.sleep(400)
         }
         return Result(false, last)
+    }
+
+    /**
+     * The uplink question for a protocol whose port speaks UDP only: is the server actually
+     * answering? A CONNECT through the local SOCKS door (a local client + xray already running)
+     * pushes a packet to 1.1.1.1:443 the same way real traffic goes, so a success here means the
+     * chosen server is alive and the tunnel to it works; a TCP connect to the port would only
+     * measure some other listener.
+     */
+    fun uplink(server: Server, socksPort: Int, user: String, password: String, timeoutMs: Int = 8000): Result {
+        val ping = ping(socksPort, user, password, timeoutMs = timeoutMs)
+        return if (ping.ok) {
+            Result(true, tr("{}:{} отвечает через туннель", server.host, server.port))
+        } else {
+            Result(false, tr("{}:{} через туннель не отвечает: {}", server.host, server.port, ping.text))
+        }
     }
 
     /**
@@ -282,7 +308,14 @@ object Probe {
      */
     fun proxy(port: Int, user: String, password: String, timeoutMs: Int = 12_000): Result {
         at(tr("проверка через HTTPS"))
-        val secure = socksHttps(port, user, password, timeoutMs = timeoutMs)
+        var secure = socksHttps(port, user, password, timeoutMs = timeoutMs)
+        if (!secure.ok) {
+            // One more try: the tunnel, the DNS answer and the TLS session are warm after the
+            // first attempt, and a remote that closes the connection before the handshake ends
+            // (ifconfig.me does, ~3 s) is a race against latency rather than a broken proxy.
+            at(tr("проверка через HTTPS ещё раз"))
+            secure = socksHttps(port, user, password, timeoutMs = timeoutMs)
+        }
         if (secure.ok) return secure
         at(tr("проверка через HTTP"))
         val plain = socks(port, user, password, timeoutMs = timeoutMs)

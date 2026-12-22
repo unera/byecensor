@@ -500,6 +500,12 @@ class SectionActivity : AppCompatActivity() {
      */
     private fun routing() {
         header(title())
+        root.addView(TextView(this).apply {
+            text = tr("Маршрутизация трафика")
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setPadding(dp(20), dp(4), dp(20), dp(4))
+        })
         // The lists are a file: edited on a computer, sent in a chat, pasted back. Both buttons do
         // exactly that, without a text field in between.
         root.addView(Ui.button(this, tr("Экспортировать маршруты")) { exportRouting() })
@@ -545,6 +551,93 @@ class SectionActivity : AppCompatActivity() {
         // Geo files are an optional download: without a chosen source there is nothing to read,
         // and a geoip:/geosite: entry in the lists is simply dropped at start with a line in the log.
         geoSection()
+        appRoutingSection()
+    }
+
+    private fun appRoutingHint(): String =
+        (if (store.appDirect)
+            tr("Выбранные приложения идут напрямую, мимо VPN: для них система не считает VPN включённым. ")
+        else
+            tr("Через VPN идут только выбранные приложения, остальные — напрямую, мимо VPN. ")) +
+            tr("Пока список пуст, через VPN идут все приложения.")
+
+    /**
+     * Which apps the VPN interface carries and which it leaves out — the same blacklist/whitelist
+     * pair a VpnService builder takes (ByeByeDPI calls it «приложение идёт через VPN/мимо VPN»).
+     *
+     * Every installed launcher app is listed with an indicator: tap toggles it in place, so
+     * choosing five apps does not throw the screen back to the top each time. The list is baked
+     * into the interface at establish(), and the interface is rebuilt on the way back to the main
+     * screen (TunService.reconcile sees the changed plan).
+     */
+    private fun appRoutingSection() {
+        root.addView(TextView(this).apply {
+            text = tr("Маршрутизация приложений")
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setPadding(dp(20), dp(24), dp(20), dp(2))
+        })
+        val hint = Ui.line(this, appRoutingHint())
+        root.addView(hint.apply { setPadding(dp(20), 0, dp(20), dp(10)) })
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(4), dp(20), dp(6))
+        }
+        row.addView(Toggle(this, store.appDirect) { on ->
+            store.appDirect = on
+            hint.text = appRoutingHint()
+        })
+        row.addView(TextView(this).apply {
+            text = tr("Выбранные приложения идут напрямую")
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), 0, 0, 0)
+        })
+        root.addView(row)
+        root.addView(Ui.line(this, tr("Работает в режиме vpn (tun); изменения применятся при возврате на главный экран"))
+            .apply { setPadding(dp(20), 0, dp(20), dp(10)) })
+        val selected = store.appRoutingApps.toMutableSet()
+        val apps = Launcher.installed(this)
+        if (apps.isEmpty()) {
+            root.addView(Ui.line(this, tr("приложений не видно")).apply { setPadding(dp(20), 0, dp(20), dp(8)) })
+            return
+        }
+        for (app in apps) {
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(20), dp(8), dp(20), dp(8))
+                isClickable = true
+            }
+            val mark = TextView(this).apply {
+                text = if (app.pkg in selected) "✓" else "○"
+                textSize = 15f
+                setTextColor(Color.parseColor(if (app.pkg in selected) "#7bd88f" else "#6f6f6f"))
+                setPadding(0, 0, dp(12), 0)
+            }
+            val label = TextView(this).apply {
+                text = app.label
+                textSize = 15f
+                setTextColor(Color.parseColor(if (app.pkg in selected) "#ffffff" else "#9a9a9a"))
+            }
+            item.addView(mark)
+            item.addView(label)
+            item.setOnClickListener {
+                val now = if (app.pkg in selected) {
+                    selected.remove(app.pkg)
+                    false
+                } else {
+                    selected.add(app.pkg)
+                    true
+                }
+                store.appRoutingApps = selected.toList()
+                mark.text = if (now) "✓" else "○"
+                mark.setTextColor(Color.parseColor(if (now) "#7bd88f" else "#6f6f6f"))
+                label.setTextColor(Color.parseColor(if (now) "#ffffff" else "#9a9a9a"))
+            }
+            root.addView(item)
+        }
     }
 
     private var geoCacheKey = ""
@@ -600,43 +693,12 @@ class SectionActivity : AppCompatActivity() {
                 .apply { setPadding(dp(20), dp(6), dp(20), 0) })
             return
         }
+        // Only the category counts: the lists themselves carry the entries the user chose,
+        // and a template of four categories next to them just repeated what was already there.
         val (geoip, geosite) = loaded ?: (emptySet<String>() to emptySet())
         if (current != null && (geoip.isNotEmpty() || geosite.isNotEmpty())) {
             root.addView(Ui.line(this, tr("geoip: {} категорий · geosite: {} категорий", geoip.size, geosite.size))
                 .apply { setPadding(dp(20), dp(6), dp(20), 0) })
-            root.addView(Ui.line(this, tr("Русский шаблон — нажмите, чтобы добавить в «Напрямую»"))
-                .apply { setPadding(dp(20), dp(8), dp(20), dp(2)) })
-            val template = listOf("geoip:ru", "geosite:category-ru", "geoip:private", "geosite:private")
-                .filter { item ->
-                    val entry = Geo.parseEntry(item) ?: return@filter false
-                    (if (entry.kind == "geoip") geoip else geosite).contains(entry.code)
-                }
-            if (template.isEmpty()) return
-            val flow = FlowLayout(this).apply { setPadding(dp(16), 0, dp(16), dp(4)) }
-            for (item in template) {
-                val have = item in store.directDomains
-                flow.addView(TextView(this).apply {
-                    text = if (have) "✓ $item" else item
-                    textSize = 15f
-                    setTextColor(if (have) Color.parseColor("#7bd88f") else Color.WHITE)
-                    setPadding(dp(14), dp(9), dp(14), dp(9))
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius = dp(14).toFloat()
-                        setColor(Color.parseColor("#1a1a1a"))
-                    }
-                    isClickable = true
-                    setOnClickListener {
-                        store.directDomains = if (have) store.directDomains - item else store.directDomains + item
-                        store.configDirty = true
-                        render()
-                    }
-                    layoutParams = ViewGroup.MarginLayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ).apply { setMargins(0, 0, dp(8), dp(8)) }
-                })
-            }
-            root.addView(flow)
         }
     }
 
@@ -1118,6 +1180,7 @@ class SectionActivity : AppCompatActivity() {
             if (server.protocol == Server.NAIVE) add(tr("Скопировать ссылку naive"))
             if (server.protocol == Server.HYSTERIA2) add(tr("Скопировать ссылку hysteria2"))
             if (server.protocol == Server.TUIC) add(tr("Скопировать ссылку tuic"))
+            if (server.protocol == Server.AMNEZIAWG) add(tr("Скопировать конфиг amneziawg"))
             add(tr("Забыть"))
         }
         AlertDialog.Builder(this)
@@ -1155,6 +1218,11 @@ class SectionActivity : AppCompatActivity() {
                     tr("Скопировать ссылку tuic") -> {
                         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("tuic", server.tuicLink()))
+                        toast(tr("ссылка скопирована"))
+                    }
+                    tr("Скопировать конфиг amneziawg") -> {
+                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("amneziawg", server.link()))
                         toast(tr("ссылка скопирована"))
                     }
                     else -> forget(server)
@@ -1324,10 +1392,13 @@ class SectionActivity : AppCompatActivity() {
         val name = server.title()
         fun j(message: String) = ProxyService.State.log(tr("тест [{}]: {}", name, message))
         j(tr("старт"))
-        val serverCheck = Probe.server(server)
-        j(tr("сервер — {}", serverCheck.text))
-
         val active = selected?.id == server.id && ProxyService.State.running && ProxyService.State.ready
+        val serverCheck = if (active && Probe.udpOnly(server.protocol)) {
+            Probe.uplink(server, localPort, localUser, localPass)
+        } else {
+            Probe.server(server)
+        }
+        j(tr("сервер — {}", serverCheck.text))
         val xrayProtocol = !Server.isLocalClient(server.protocol)
         var proxyText = tr("пропуск")
         var speedText = tr("пропуск")

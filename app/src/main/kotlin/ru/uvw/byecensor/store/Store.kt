@@ -354,6 +354,27 @@ class Store(context: Context) {
             prefs.edit().putString("launch-apps", array.toString()).apply()
         }
 
+    /**
+     * Whether the apps chosen in [appRoutingApps] go around the VPN (true, the default) or are
+     * the only ones that go through it (false). See AppRouting for the two lists.
+     */
+    var appDirect: Boolean
+        get() = prefs.getBoolean("app-direct", true)
+        set(value) = prefs.edit().putBoolean("app-direct", value).apply()
+
+    /** Apps for the per-app routing list, by package name. */
+    var appRoutingApps: List<String>
+        get() {
+            val raw = prefs.getString("app-routing-apps", null) ?: return emptyList()
+            val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+            return Autostart.clean((0 until array.length()).map { array.optString(it, "") })
+        }
+        set(value) {
+            val array = JSONArray()
+            for (pkg in Autostart.clean(value)) array.put(pkg)
+            prefs.edit().putString("app-routing-apps", array.toString()).apply()
+        }
+
     /** How long the service waits after the proxy is ready before the first app, in seconds. */
     var launchFirstDelay: Int
         get() = Autostart.seconds(prefs.getInt("launch-first", Autostart.DEFAULT_FIRST))

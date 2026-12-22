@@ -838,6 +838,15 @@ class MainActivity : AppCompatActivity() {
                 ).show()
             }
         }
+        if (server.protocol == Server.AMNEZIAWG) {
+            action(tr("Скопировать конфиг amneziawg")) {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("amneziawg", server.link()))
+                android.widget.Toast.makeText(
+                    this, tr("ссылка скопирована"), android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
         action(tr("Проверить сервер")) {
             pending(tr("проверяю uplink…"))
             setProbesBusy(true)
@@ -1083,7 +1092,15 @@ class MainActivity : AppCompatActivity() {
         pending(tr("проверяю uplink…"))
         setProbesBusy(true)
         Thread {
-            val answer = Probe.server(server)
+            val answer = if (Probe.udpOnly(server.protocol)) {
+                if (!ProxyService.State.running) {
+                    Probe.Result(false, tr("прокси не запущен — UDP-сервер проверяется через туннель"))
+                } else {
+                    Probe.uplink(server, store.port, store.user, store.password)
+                }
+            } else {
+                Probe.server(server)
+            }
             runOnUiThread {
                 showResult(answer)
                 answer.text.substringAfter(tr("отвечает,")).trim().substringBefore(tr(" мс"))
@@ -1162,6 +1179,7 @@ class MainActivity : AppCompatActivity() {
             } catch (error: Throwable) {
                 Probe.Result(false, tr("проверка сорвалась: ") + (error.message ?: error.javaClass.simpleName))
             }
+            ProxyService.State.log(tr("проба прокси: {}", answer.text.replace('\n', ' ')))
             runOnUiThread {
                 if (finishProbeRun(run)) showResult(answer)
             }
@@ -1176,6 +1194,7 @@ class MainActivity : AppCompatActivity() {
                 tr("проверка входов WhatsApp сорвалась: ") + (error.message ?: error.javaClass.simpleName)
             }
             if (failures.isNotEmpty()) {
+                ProxyService.State.log(tr("проба WA: {}", failures.replace('\n', ' ')))
                 runOnUiThread { if (run == probeRun) showResult(Probe.Result(false, failures)) }
             }
         }.apply { isDaemon = true }.start()

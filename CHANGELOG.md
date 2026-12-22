@@ -2,6 +2,68 @@
 
 Releases are tagged `vX.Y.Z`. Entries here are the source of the GitHub release notes.
 
+## 0.35.7
+
+- Per-app routing in the routing screen: "App routing" lists every installed app with a
+  selected/unselected mark, plus a switch "Selected apps go direct" (checked by default). Checked —
+  chosen apps go around the VPN (addDisallowedApplication, so the system does not consider them
+  tunneled: Госуслуги and banks no longer see a VPN); unchecked — only chosen apps go through the
+  VPN, the rest direct (addAllowedApplication). Works in tun (vpn) mode; the interface is rebuilt
+  when you return to the main screen. Same mechanism as ByeByeDPI's per-app split tunneling.
+
+## 0.35.6
+
+- The routing screen no longer repeats the geodata rules: the "Russian template" chips (geoip:ru,
+  geosite:category-ru, geoip:private, geosite:private) are gone. They duplicated entries already
+  in the "Direct" list, and the geodata file carries hundreds of categories, so a four-item
+  template next to them only confused. The category counts stay.
+
+## 0.35.5
+
+- «Проверить сервер» is honest for UDP protocols (AmneziaWG, Hysteria2, TUIC): instead of a TCP
+  connect to a port that does not speak TCP (or is another service's listener), it checks the
+  server through the local tunnel (a SOCKS CONNECT to 1.1.1.1:443 via the client). When the
+  profile is not the active one, the check says it can only be done through the tunnel.
+
+## 0.35.4
+
+- Review fixes for AmneziaWG: a profile without `Address` is rejected instead of crashing the
+  client; a missing `DNS =` falls back to 1.1.1.1/8.8.8.8; keys are validated (32 bytes, URL-safe
+  accepted); percent-decoding keeps `+` (a `publickey=a+b=` from a panel no longer breaks);
+  IPv4 addresses are tried before IPv6; DNS lookup and dials have deadlines; UDP ASSOCIATE flows
+  are closed with the control connection; the reverse half-close now passes the client's EOF on.
+- Editing a .conf keeps the profile name; the journal no longer sticks `State.error` on ordinary
+  failed dials; awgsocks writes two lines per connection instead of four.
+
+## 0.35.3
+
+- The proxy probe retries HTTPS once before falling back to HTTP: the first attempt pays for DNS,
+  TCP and TLS on a cold tunnel, and a target that hangs up ~3 s after the connect (ifconfig.me)
+  could beat the handshake. The journal now records the probe verdicts (`проба прокси: …`,
+  `проба WA: …`).
+
+## 0.35.2
+
+- awgsocks: after the far side closes, the SOCKS connection now sends its own FIN to the client.
+  Without it a probe that reads to end of stream (HTTPS response without Content-Length) waited
+  for a close that never came and reported "нет ответа от прокси", while the tunnel itself was fine.
+- The uplink probe no longer TCP-connects to UDP-only protocols (AmneziaWG, Hysteria2, TUIC):
+  on a direct port that produced a misleading ECONNREFUSED.
+
+## 0.35.1
+
+- awgsocks: per-connection logs in the journal — DNS lookup result, dial ok/fail with timing,
+  and bytes moved each way. A silent SOCKS dial failure looked exactly like "the proxy does not
+  answer"; now the journal says where it stopped.
+
+## 0.35.0
+
+- AmneziaWG servers: the app now imports `.conf` profiles (pasted text), native AmneziaVPN `vpn://`
+  links (qCompressed JSON container) and `amneziawg://`/`awg://`/`wireguard://`/`wg://` links (Base64
+  `.conf` or the URI-shaped form). The tunnel is carried by `libawgsocks.so`: amneziawg-go over a
+  userspace TCP/IP stack (gVisor netstack) with a loopback SOCKS5 door — the same local-client
+  arrangement as sing-box/mieru/naive, so xray stays the router.
+
 ## 0.34.9
 
 - Hysteria2 and TUIC could not resolve their server name on Android: sing-box read /etc/resolv.conf,

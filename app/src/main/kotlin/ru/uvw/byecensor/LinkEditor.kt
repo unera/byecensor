@@ -85,13 +85,15 @@ object LinkEditor {
                         input.error =
                             tr("не ссылка: нужна vless://, vmess://, trojan://, ss://, mierus://, naive+https:// или JSON mieru")
                     else -> {
-                        store.replace(server, parsed)
+                        // a .conf has no remark: keep the name the profile already had
+                        val kept = if (parsed.name.isBlank()) parsed.copy(name = server.name) else parsed
+                        store.replace(server, kept)
                         dialog.dismiss()
                         // Posted to the main thread, not to the input: a view inside a dialog that
                         // has just been dismissed is detached, and View.post() on a detached view
                         // queues the runnable until it is attached again — which never happens.
                         // That was the "стало правильно только после выход-вход".
-                        android.os.Handler(android.os.Looper.getMainLooper()).post { onSaved(parsed) }
+                        android.os.Handler(android.os.Looper.getMainLooper()).post { onSaved(kept) }
                     }
                 }
             }

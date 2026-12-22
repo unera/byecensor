@@ -37,6 +37,9 @@ VPN icon those apps check for. Banks and government services will refuse to work
 - imports **Hysteria2** (`hysteria2://password@host:port?sni=…#name`, also `hy2://`) and **TUIC**
   (`tuic://uuid:password@host:port?sni=…#name`) links and runs them the same way: a local sing-box
   client (`libsingbox.so`) opens a loopback SOCKS door and xray carries traffic into it;
+- imports **AmneziaWG** profiles — the `.conf` text, the native AmneziaVPN `vpn://` link, or
+  `amneziawg://`/`awg://`/`wireguard://`/`wg://` — and carries them through a local awgsocks client
+  (`libawgsocks.so`: amneziawg-go over a userspace netstack, loopback SOCKS door), same as the rest;
 - two domain lists decide the route: "direct" (always bypass the server) and "always through the
   server" (wins over the first one, so `ru` direct plus `2ip.ru` proxied works as written);
 - optionally downloads geoip.dat/geosite.dat from one of three sources (Loyalsoldier, runetfreedom,

@@ -34,22 +34,25 @@ mieru_rev  := $(shell git -C $(ROOT)/third_party/mieru rev-parse --short HEAD 2>
 naive_rev  := $(shell git -C $(ROOT)/third_party/naiveproxy rev-parse --short HEAD 2>/dev/null)-$(call dirty,third_party/naiveproxy)
 fdpass_rev := $(shell cat $(ROOT)/app/src/main/cpp/fdpass.c 2>/dev/null | sha256sum | cut -c1-12)
 SINGBOX_VERSION := 1.14.10
+awgsocks_rev := $(shell cat $(ROOT)/third_party/awgsocks/main.go $(ROOT)/third_party/awgsocks/go.mod 2>/dev/null | sha256sum | cut -c1-12)
 
 XRAY_STAMP   := $(STATE)/libxray-$(xray_rev).stamp
 MIERU_STAMP  := $(STATE)/libmieru-$(mieru_rev).stamp
 NAIVE_STAMP  := $(STATE)/libnaive-$(naive_rev).stamp
 FDPASS_STAMP := $(STATE)/libfdpass-$(fdpass_rev).stamp
 SINGBOX_STAMP := $(STATE)/libsingbox-$(SINGBOX_VERSION).stamp
+AWGSOCKS_STAMP := $(STATE)/libawgsocks-$(awgsocks_rev).stamp
 
-.PHONY: all clean libs xray mieru naive fdpass singbox
+.PHONY: all clean libs xray mieru naive fdpass singbox awgsocks
 all: libs
 
-libs: xray mieru naive fdpass singbox
+libs: xray mieru naive fdpass singbox awgsocks
 xray: $(XRAY_STAMP)
 mieru: $(MIERU_STAMP)
 naive: $(NAIVE_STAMP)
 fdpass: $(FDPASS_STAMP)
 singbox: $(SINGBOX_STAMP)
+awgsocks: $(AWGSOCKS_STAMP)
 
 $(XRAY_STAMP):
 	@[ -d $(ROOT)/third_party/xray-core ] || { echo "нет third_party/xray-core: git submodule update --init --depth 1"; exit 1; }
@@ -101,6 +104,11 @@ $(SINGBOX_STAMP):
 	SINGBOX_VERSION=$(SINGBOX_VERSION) $(ROOT)/scripts/fetch-singbox.sh
 	@touch $@
 
+$(AWGSOCKS_STAMP):
+	@mkdir -p $(JNI) $(STATE)
+	$(ROOT)/scripts/fetch-awgsocks.sh
+	@touch $@
+
 clean:
 	rm -rf $(STATE)
-	rm -f $(JNI)/libxray.so $(JNI)/libmieru.so $(JNI)/libnaive.so $(JNI)/libfdpass.so $(JNI)/libsingbox.so
+	rm -f $(JNI)/libxray.so $(JNI)/libmieru.so $(JNI)/libnaive.so $(JNI)/libfdpass.so $(JNI)/libsingbox.so $(JNI)/libawgsocks.so

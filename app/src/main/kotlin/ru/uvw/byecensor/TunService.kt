@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
+import ru.uvw.byecensor.logic.AppRouting
 import ru.uvw.byecensor.store.Store
 
 /**
@@ -33,7 +34,17 @@ class TunService : VpnService() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (tun != null) return START_STICKY
+        if (intent?.action == ACTION_RESTART) {
+            // keep the service and the notification: only the interface is rebuilt with the new
+            // per-app lists, which VpnService can only take at establish()
+            if (tun == null) return START_NOT_STICKY
+            runCatching { tun?.close() }
+            tun = null
+            State.fd = -1
+            ProxyService.State.log(tr("tun: перестраиваю интерфейс"))
+        } else if (tun != null) {
+            return START_STICKY
+        }
         val descriptor = runCatching { establish() }.getOrNull()
         if (descriptor == null) {
             // no consent, or the system refused: the switch goes back and the app says why
@@ -51,21 +62,57 @@ class TunService : VpnService() {
         return START_STICKY
     }
 
-    private fun establish(): ParcelFileDescriptor? = Builder()
-        .setSession("Bye, Censor!")
-        .setMtu(TUN_MTU)
-        .addAddress(TUN_ADDRESS, 32)
-        .addAddress(TUN_ADDRESS_V6, 128)
-        .addRoute("0.0.0.0", 0)
-        .addRoute("::", 0)
-        .addDnsServer("1.1.1.1")
-        .addDnsServer("8.8.8.8")
-        .apply {
-            // our own sockets stay outside: the tunnel's uplink is one of them
-            runCatching { addDisallowedApplication(packageName) }
-                .onFailure { ProxyService.State.log(tr("tun: себя из туннеля исключить не вышло: {}", it.message)) }
+    private fun establish(): ParcelFileDescriptor? {
+        val store = Store(this)
+        val plan = AppRouting.plan(store.appDirect, store.appRoutingApps)
+        val descriptor = Builder()
+            .setSession("Bye, Censor!")
+            .setMtu(TUN_MTU)
+            .addAddress(TUN_ADDRESS, 32)
+            .addAddress(TUN_ADDRESS_V6, 128)
+            .addRoute("0.0.0.0", 0)
+            .addRoute("::", 0)
+            .addDnsServer("1.1.1.1")
+            .addDnsServer("8.8.8.8")
+            .apply {
+                when (plan.mode) {
+                    AppRouting.Mode.ALL -> {
+                        // our own sockets stay outside: the tunnel's uplink is one of them
+                        runCatching { addDisallowedApplication(packageName) }
+                            .onFailure { ProxyService.State.log(tr("tun: себя из туннеля исключить не вышло: {}", it.message)) }
+                    }
+                    AppRouting.Mode.EXCLUDE -> {
+                        for (pkg in plan.packages) {
+                            runCatching { addDisallowedApplication(pkg) }
+                                .onFailure { ProxyService.State.log(tr("tun: не удалось добавить приложение {}: {}", pkg, it.message)) }
+                        }
+                        runCatching { addDisallowedApplication(packageName) }
+                            .onFailure { ProxyService.State.log(tr("tun: себя из туннеля исключить не вышло: {}", it.message)) }
+                    }
+                    AppRouting.Mode.ONLY -> {
+                        // our app is simply not in the allowed list: adding it to the disallowed
+                        // list here would be refused, the two lists cannot be mixed
+                        for (pkg in plan.packages) {
+                            if (pkg == packageName) continue
+                            runCatching { addAllowedApplication(pkg) }
+                                .onFailure { ProxyService.State.log(tr("tun: не удалось добавить приложение {}: {}", pkg, it.message)) }
+                        }
+                    }
+                }
+            }
+            .establish()
+        if (descriptor != null) {
+            appliedKey = AppRouting.key(plan)
+            when (plan.mode) {
+                AppRouting.Mode.ALL -> Unit
+                AppRouting.Mode.EXCLUDE ->
+                    ProxyService.State.log(tr("tun: напрямую мимо туннеля — {}", plan.packages.joinToString(", ")))
+                AppRouting.Mode.ONLY ->
+                    ProxyService.State.log(tr("tun: через туннель только — {}", plan.packages.joinToString(", ")))
+            }
         }
-        .establish()
+        return descriptor
+    }
 
     /** The system took the interface away (another VPN came up, or the person revoked it). */
     override fun onRevoke() {
@@ -112,6 +159,10 @@ class TunService : VpnService() {
         private const val TUN_ADDRESS_V6 = "fd00::2"
         const val ACTION_START = "ru.uvw.byecensor.TUN_START"
         const val ACTION_STOP = "ru.uvw.byecensor.TUN_STOP"
+        const val ACTION_RESTART = "ru.uvw.byecensor.TUN_RESTART"
+
+        /** The per-app plan the current interface was built with; empty while none is up. */
+        @Volatile private var appliedKey = ""
 
         /**
          * Keep the interface in step with the two switches that decide it.
@@ -125,6 +176,16 @@ class TunService : VpnService() {
             val store = Store(context)
             val consent = runCatching { VpnService.prepare(context) }.getOrNull()
             val wanted = store.viaServer && store.tunMode && consent == null
+            // the app list is baked into the interface at establish(): a changed selection means
+            // the interface has to be rebuilt, and the return to the main screen is the one
+            // moment a batch of taps is already over
+            if (wanted && isUp()) {
+                val key = AppRouting.key(AppRouting.plan(store.appDirect, store.appRoutingApps))
+                if (key != appliedKey) {
+                    runCatching { restart(context) }
+                    return
+                }
+            }
             when (decide(wanted, isUp())) {
                 TunAct.START -> runCatching { start(context) }
                 TunAct.STOP -> runCatching { stop(context) }
@@ -179,6 +240,12 @@ class TunService : VpnService() {
             if (!still) return
             ProxyService.State.log(tr("tun: интерфейс всё ещё поднят — снимаю ещё раз"))
             stop(context)
+        }
+
+        fun restart(context: Context) {
+            context.startService(
+                Intent(context, TunService::class.java).setAction(ACTION_RESTART),
+            )
         }
 
         fun start(context: Context) {

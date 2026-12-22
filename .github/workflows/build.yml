@@ -54,6 +54,10 @@ jobs:
       - name: Fetch the sing-box client
         run: ./scripts/fetch-singbox.sh
 
+      # And the awgsocks client: AmneziaWG over a userspace TCP/IP stack, SOCKS5 on loopback.
+      - name: Fetch the awgsocks client
+        run: ./scripts/fetch-awgsocks.sh
+
       # Five kilobytes of C: clearing close-on-exec on the tun descriptor. Without it the kernel
       # is started with a descriptor number that means nothing on Android.
       - name: Build the fd helper
