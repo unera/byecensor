@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import ru.uvw.byecensor.logic.Config
 import ru.uvw.byecensor.logic.Autostart
+import ru.uvw.byecensor.logic.Byedpi
 import ru.uvw.byecensor.logic.Server
 import ru.uvw.byecensor.logic.ServerList
 import ru.uvw.byecensor.logic.Updater
@@ -56,11 +57,14 @@ class Store(context: Context) {
             }
             // duplicates already written stay duplicates otherwise: the list heals on read, and
             // the later entry wins — it is the one somebody just edited
-            return ServerList.unique(parsed)
+            val own = ServerList.unique(parsed).filterNot { it.protocol == Server.BYEDPI }
+            // the ByeDPI entry is not stored with the servers: it is a mode of this app, shown first
+            // in the list while the switch in "Серверы" is on
+            return if (byedpiEnabled) listOf(Byedpi.profile()) + own else own
         }
         set(value) {
             val array = JSONArray()
-            for (server in value) {
+            for (server in value.filterNot { it.protocol == Server.BYEDPI }) {
                 array.put(JSONObject()
                     .put("id", server.id)
                     .put("name", server.name)
@@ -353,6 +357,27 @@ class Store(context: Context) {
             for (pkg in Autostart.clean(value)) array.put(pkg)
             prefs.edit().putString("launch-apps", array.toString()).apply()
         }
+
+    /** Whether the ByeDPI pseudo-profile is shown in the connection list. */
+    var byedpiEnabled: Boolean
+        get() = prefs.getBoolean("byedpi-enabled", false)
+        set(value) = prefs.edit().putBoolean("byedpi-enabled", value).apply()
+
+    /** The command line of the byedpi client, without the listening address and port. */
+    var byedpiArgs: String
+        get() = prefs.getString("byedpi-args", null) ?: Byedpi.DEFAULT_ARGS
+        set(value) = prefs.edit().putString("byedpi-args", value.trim()).apply()
+
+    /** Sites the byedpi strategy test asks through each strategy. */
+    var byedpiTestSites: String
+        get() = prefs.getString("byedpi-test-sites", null) ?: Byedpi.DEFAULT_TEST_SITES
+        set(value) = prefs.edit().putString("byedpi-test-sites", value.trim()).apply()
+
+    /** The strategy list of the byedpi test, one command line per line. */
+    var byedpiTestStrategies: String
+        get() = prefs.getString("byedpi-test-strategies", null)
+            ?: Byedpi.defaultStrategies().joinToString("\n")
+        set(value) = prefs.edit().putString("byedpi-test-strategies", value.trim()).apply()
 
     /**
      * Whether the apps chosen in [appRoutingApps] go around the VPN (true, the default) or are

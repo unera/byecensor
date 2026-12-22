@@ -22,6 +22,8 @@ import androidx.appcompat.app.AppCompatActivity
 import ru.uvw.byecensor.logic.Config
 import ru.uvw.byecensor.logic.Geo
 import ru.uvw.byecensor.logic.Autostart
+import ru.uvw.byecensor.logic.Byedpi
+import ru.uvw.byecensor.logic.ByedpiProbe
 import ru.uvw.byecensor.logic.Probe
 import ru.uvw.byecensor.logic.Routing
 import ru.uvw.byecensor.logic.Server
@@ -48,11 +50,23 @@ class SectionActivity : AppCompatActivity() {
     /** Состояние разрешения на установку: с ним экран понимает, что надо перерисоваться. */
     private var canInstall = false
 
+    /** Подбор ByeDPI: идёт ли прогон, не попросили ли остановить, что уже получилось. */
+    private var byedpiTesting = false
+    private var byedpiStop = false
+    private var byedpiResults: List<Triple<String, Int, Int>> = emptyList()
+    private var byedpiProgress = ""
+
     override fun onResume() {
         super.onResume()
         // человек уходил на системный экран и, возможно, что-то там переключил
-        if (section != "update") return
-        if (Updater.canInstall(this) != canInstall) render()
+        if (section == "update") {
+            if (Updater.canInstall(this) != canInstall) render()
+            return
+        }
+        // «Серверы» возвращаются из «Подбора ByeDPI»: выбранная стратегия уже лежит в настройках,
+        // а экран под ним ещё показывает прежние параметры — перерисовываем, чтобы не выглядело,
+        // будто выбор потерялся
+        if (section == "servers") render()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -100,6 +114,7 @@ class SectionActivity : AppCompatActivity() {
             "routing" -> routing()
             "subscription" -> subscription()
             "servers" -> servers()
+            "byedpitest" -> byedpiTest()
             "launch" -> launch()
             "log" -> log()
             else -> finish()
@@ -112,6 +127,7 @@ class SectionActivity : AppCompatActivity() {
         "routing" -> tr("Маршрутизация")
         "subscription" -> tr("Подписка")
         "servers" -> tr("Серверы")
+        "byedpitest" -> tr("Подбор параметров ByeDPI")
         "launch" -> tr("Автозапуск приложений")
         "log" -> tr("Журнал ядра")
         else -> ""
@@ -1006,6 +1022,134 @@ class SectionActivity : AppCompatActivity() {
         })
     }
 
+    /**
+     * Experiment with ByeDPI strategies live: each line of the list is tried with a fresh byedpi
+     * process over SOCKS5 against the sites above, and the winning line is one tap away from
+     * becoming the profile's arguments.
+     */
+    private fun byedpiTest() {
+        header(title())
+        root.addView(Ui.line(this,
+            tr("Каждая строка — набор ключей byedpi. Прогон запускает byedpi с ними и проверяет сайты через локальный SOCKS: зелёные прошли все, красные — нет. Нажмите на результат, чтобы подставить его в «Параметры ByeDPI»."))
+            .apply { setPadding(dp(20), 0, dp(20), dp(10)) })
+        root.addView(valueRow(tr("Сайты для проверки"), store.byedpiTestSites) { value ->
+            store.byedpiTestSites = value
+            render()
+        })
+        val strategies = ByedpiProbe.strategies(store.byedpiTestStrategies)
+        val strategiesCard = Ui.card(this)
+        strategiesCard.addView(Ui.title(this, tr("Стратегии: {} шт.", strategies.size)))
+        strategiesCard.addView(Ui.line(this, tr("нажмите, чтобы изменить список (по строке)")))
+        strategiesCard.setOnClickListener {
+            editMultiline(tr("Стратегии ByeDPI"), store.byedpiTestStrategies) { value ->
+                store.byedpiTestStrategies = value
+                render()
+            }
+        }
+        root.addView(strategiesCard)
+        if (byedpiTesting) {
+            root.addView(Ui.line(this, byedpiProgress)
+                .apply { setTextColor(Color.parseColor("#7bd88f")); setPadding(dp(20), dp(6), dp(20), dp(6)) })
+            root.addView(Ui.button(this, tr("Остановить проверку")) { byedpiStop = true })
+        } else {
+            root.addView(Ui.button(this, tr("Проверить стратегии")) { startByedpiTest() })
+        }
+        if (byedpiResults.isNotEmpty()) {
+            root.addView(TextView(this).apply {
+                text = tr("Результаты — нажмите, чтобы применить")
+                textSize = 16f
+                setTextColor(Color.WHITE)
+                setPadding(dp(20), dp(18), dp(20), dp(2))
+            })
+        }
+        for ((strategy, passed, total) in byedpiResults) {
+            val ok = total > 0 && passed == total
+            val card = Ui.card(this)
+            card.addView(TextView(this).apply {
+                text = (if (ok) "✓ " else "✗ ") + "$passed/$total"
+                textSize = 16f
+                setTextColor(Color.parseColor(if (ok) "#7bd88f" else "#e0574f"))
+            })
+            card.addView(Ui.line(this, strategy, mono = true))
+            card.setOnClickListener {
+                if (byedpiTesting) {
+                    toast(tr("идёт проверка — дождитесь конца"))
+                } else {
+                    store.byedpiArgs = strategy
+                    store.configDirty = true
+                    toast(tr("параметры ByeDPI применены"))
+                    finish()
+                }
+            }
+            root.addView(card)
+        }
+    }
+
+    private fun startByedpiTest() {
+        if (byedpiTesting) return
+        val sites = ByedpiProbe.sites(store.byedpiTestSites)
+        val strategies = ByedpiProbe.strategies(store.byedpiTestStrategies)
+        if (sites.isEmpty()) {
+            toast(tr("укажите сайты для проверки"))
+            return
+        }
+        if (strategies.isEmpty()) {
+            toast(tr("список стратегий пуст"))
+            return
+        }
+        val binary = File(applicationInfo.nativeLibraryDir, "libbyedpi.so")
+        if (!binary.exists()) {
+            toast(tr("в приложении нет клиента byedpi (libbyedpi.so)"))
+            return
+        }
+        byedpiTesting = true
+        byedpiStop = false
+        byedpiResults = emptyList()
+        byedpiProgress = tr("проверка: 0/{}", strategies.size)
+        render()
+        Thread {
+            val results = mutableListOf<Triple<String, Int, Int>>()
+            for ((index, strategy) in strategies.withIndex()) {
+                if (byedpiStop) break
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        byedpiProgress = tr("проверяю {}/{}: {}", index + 1, strategies.size, strategy)
+                        render()
+                    }
+                }
+                val passed = ByedpiProbe.testStrategy(binary, strategy, sites)
+                results += Triple(strategy, passed, sites.size)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        byedpiResults = results.toList()
+                        render()
+                    }
+                }
+            }
+            runOnUiThread {
+                byedpiTesting = false
+                byedpiStop = false
+                if (!isFinishing && !isDestroyed) render()
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    private fun editMultiline(name: String, current: String, done: (String) -> Unit) {
+        val input = EditText(this).apply {
+            setText(current)
+            setTextColor(Color.WHITE)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 8
+            setHorizontallyScrolling(false)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(name)
+            .setView(input)
+            .setPositiveButton(tr("Сохранить")) { _, _ -> done(input.text.toString()) }
+            .setNegativeButton(tr("Отмена"), null)
+            .show()
+    }
+
     private fun subscription() {
         header(title())
         root.addView(valueRow(tr("Адрес подписки"), store.subscription.ifBlank { tr("не задана") }) { value ->
@@ -1019,7 +1163,39 @@ class SectionActivity : AppCompatActivity() {
     private fun servers() {
         // "+" belongs here: this is the screen where servers are added
         header(title(), R.drawable.ic_plus) { addServers() }
-        val servers = store.servers
+        // ByeDPI is a mode, not a server: one switch shows it in the connection list, and the
+        // arguments below are its whole configuration
+        val byedpiCard = Ui.card(this)
+        byedpiCard.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(Toggle(this@SectionActivity, store.byedpiEnabled) { on ->
+                store.byedpiEnabled = on
+                saved()
+            })
+            addView(TextView(this@SectionActivity).apply {
+                text = tr("ByeDPI в списке подключений")
+                textSize = 16f
+                setTextColor(Color.WHITE)
+                setPadding(dp(12), 0, 0, 0)
+            })
+        })
+        byedpiCard.addView(Ui.line(this,
+            tr("Локальный обход DPI без сервера: IP остаётся свой, xray по-прежнему рулит маршрутами")))
+        byedpiCard.addView(Ui.line(this,
+            tr("Если не работает — смени ключи: -s 1 (split), -d 1 (disorder), -o 1 (oob); какой подходит, зависит от провайдера")))
+        root.addView(byedpiCard)
+        root.addView(valueRow(tr("Параметры ByeDPI"), store.byedpiArgs) { value ->
+            if (value.isBlank()) {
+                toast(tr("пустые параметры: byedpi не будет обходить DPI"))
+            }
+            store.byedpiArgs = value
+            saved()
+        })
+        root.addView(Ui.button(this, tr("Подобрать параметры ByeDPI")) {
+            startActivity(Intent(this, SectionActivity::class.java).putExtra("section", "byedpitest"))
+        })
+        val servers = store.servers.filter { it.protocol != Server.BYEDPI }
         if (servers.isEmpty()) {
             root.addView(Ui.line(this, tr("пусто: нажмите + на главном экране и вставьте ссылку")).apply {
                 setPadding(dp(28), dp(10), dp(28), 0)
@@ -1336,6 +1512,7 @@ class SectionActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        byedpiStop = true
         journalTick?.let { journalHandler.removeCallbacks(it) }
         journalTick = null
         journalText = null
@@ -1393,10 +1570,12 @@ class SectionActivity : AppCompatActivity() {
         fun j(message: String) = ProxyService.State.log(tr("тест [{}]: {}", name, message))
         j(tr("старт"))
         val active = selected?.id == server.id && ProxyService.State.running && ProxyService.State.ready
-        val serverCheck = if (active && Probe.udpOnly(server.protocol)) {
-            Probe.uplink(server, localPort, localUser, localPass)
-        } else {
-            Probe.server(server)
+        val serverCheck = when {
+            server.protocol == Server.BYEDPI ->
+                Probe.Result(true, tr("локальный обход DPI, сервер не нужен"))
+            active && Probe.udpOnly(server.protocol) ->
+                Probe.uplink(server, localPort, localUser, localPass)
+            else -> Probe.server(server)
         }
         j(tr("сервер — {}", serverCheck.text))
         val xrayProtocol = !Server.isLocalClient(server.protocol)

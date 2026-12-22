@@ -772,8 +772,13 @@ class MainActivity : AppCompatActivity() {
         val active = store.selected()?.id == server.id
         val running = ProxyService.State.running
         val text = buildString {
-            appendLine("${server.protocol.uppercase()} · ${server.host}:${server.port}")
-            appendLine(tr("транспорт: {}, защита: {}", server.transport, server.security))
+            if (server.protocol == Server.BYEDPI) {
+                appendLine(tr("BYEDPI · локальный обход DPI, без сервера"))
+                appendLine(store.byedpiArgs)
+            } else {
+                appendLine("${server.protocol.uppercase()} · ${server.host}:${server.port}")
+                appendLine(tr("транспорт: {}, защита: {}", server.transport, server.security))
+            }
             if (server.sni.isNotBlank()) appendLine("sni: ${server.sni}")
             if (server.path.isNotBlank()) appendLine("path: ${server.path}")
             if (server.fingerprint.isNotBlank()) appendLine(tr("отпечаток TLS: {}", server.fingerprint))
@@ -800,8 +805,10 @@ class MainActivity : AppCompatActivity() {
             })
         }
 
-        action(tr("Переименовать")) { rename(server) }
-        action(tr("Изменить ссылку")) { editLink(server) }
+        if (server.protocol != Server.BYEDPI) {
+            action(tr("Переименовать")) { rename(server) }
+            action(tr("Изменить ссылку")) { editLink(server) }
+        }
         if (server.protocol == Server.MIERU) {
             action(tr("Скопировать ссылку mieru")) {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -847,7 +854,7 @@ class MainActivity : AppCompatActivity() {
                 ).show()
             }
         }
-        action(tr("Проверить сервер")) {
+        if (server.protocol != Server.BYEDPI) action(tr("Проверить сервер")) {
             pending(tr("проверяю uplink…"))
             setProbesBusy(true)
             Thread {

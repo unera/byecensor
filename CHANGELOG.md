@@ -2,6 +2,36 @@
 
 Releases are tagged `vX.Y.Z`. Entries here are the source of the GitHub release notes.
 
+## 0.36.1
+
+- The Servers screen re-renders when you come back from the ByeDPI parameter search: the applied
+  strategy is shown in "Параметры ByeDPI" right away (it was saved all along, the screen underneath
+  still showed the old value, and the edit dialog opened with the stale text — empty if the field
+  had been cleared earlier).
+
+## 0.36.0
+
+- "Подобрать параметры ByeDPI" in the Servers screen: a new screen runs the ByeDPI strategy list
+  against the test sites through a fresh local byedpi each (SOCKS5 + HTTPS answer, 400 counts as a
+  miss), shows passed/total per strategy and applies the one you tap into "Параметры ByeDPI".
+  Sites and the strategy list (10 built-in sets, editable) are stored in settings; the run can be
+  stopped. Idea from ByeByeDPI's proxy test; strategy list is our own, not copied.
+
+## 0.35.9
+
+- ByeDPI default arguments switched from OOB to split (`-s 1`): the OOB set copied from
+  ByeByeDPI made the provider's path mangle the request (HTTP 400 from the server, TLS handshake
+  broken) — reproduced on the phone with the same byedpi binary. Split and disorder both work there;
+  the servers screen now hints at the key sets to try.
+
+## 0.35.8
+
+- ByeDPI as an uplink, like mieru/naive/sing-box/AmneziaWG: "Серверы" has a toggle "ByeDPI в списке
+  подключений" and an editable argument line. When on, ByeDPI appears first in the connection list;
+  choosing it runs the local byedpi client (libbyedpi.so, built from the pinned upstream source)
+  behind xray: xray keeps the ingress, domain routing and counters, byedpi desyncs packets on the
+  way out. No server and no tunnel — the exit address is still the phone's own.
+
 ## 0.35.7
 
 - Per-app routing in the routing screen: "App routing" lists every installed app with a

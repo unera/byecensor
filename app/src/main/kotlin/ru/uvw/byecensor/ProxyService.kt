@@ -21,6 +21,7 @@ import ru.uvw.byecensor.logic.Mieru
 import ru.uvw.byecensor.logic.Probe
 import ru.uvw.byecensor.logic.Server
 import ru.uvw.byecensor.logic.AmneziaWg
+import ru.uvw.byecensor.logic.Byedpi
 import ru.uvw.byecensor.logic.SingBox
 import ru.uvw.byecensor.logic.Traffic
 import ru.uvw.byecensor.store.Store
@@ -54,6 +55,8 @@ class ProxyService : Service() {
     private var singBox: Process? = null
     /** The awgsocks client, while an AmneziaWG server is the chosen uplink. */
     private var awg: Process? = null
+    /** The byedpi client, while ByeDPI is the chosen uplink (a local DPI-bypass proxy). */
+    private var byedpi: Process? = null
     /**
      * Kept while the kernel runs.
      *
@@ -534,6 +537,8 @@ class ProxyService : Service() {
                 startSingBox(server, doorUser, doorPass)
             viaServer && server != null && server.protocol == Server.AMNEZIAWG ->
                 startAwg(server, doorUser, doorPass)
+            viaServer && server != null && server.protocol == Server.BYEDPI ->
+                startByedpi(doorUser, doorPass)
             else -> 0
         }
         // A client that did not open its door (usually because the name did not resolve in the
@@ -948,6 +953,75 @@ class ProxyService : Service() {
     }
 
     /**
+     * Start byedpi and return the loopback SOCKS port it serves on.
+     *
+     * ByeDPI is not a tunnel: it is a local SOCKS proxy that desyncs packets on the way out, so
+     * the DPI of the provider cannot match the domain and traffic still leaves from this phone's
+     * own address. Same arrangement as the other engines: the binary is libbyedpi.so in the
+     * native library directory, xray's uplink points at the door, the routing stays in xray.
+     *
+     * Its SOCKS has no authentication (only method 0x00 is accepted), so the door is protected by
+     * the fact that it is loopback and by the app's own process being excluded from the VPN.
+     */
+    private fun startByedpi(user: String, password: String): Int {
+        val binary = File(applicationInfo.nativeLibraryDir, "libbyedpi.so")
+        require(binary.exists()) { tr("в приложении нет клиента byedpi (libbyedpi.so)") }
+        stopByedpi()
+        val socksPort = byedpiSocksPort(Store(this).port)
+        val args = Byedpi.arguments(socksPort, Store(this).byedpiArgs)
+        val builder = ProcessBuilder(listOf(binary.absolutePath) + args)
+        builder.environment()["TZ"] = java.util.TimeZone.getDefault().id
+        builder.redirectErrorStream(true)
+        val proc = builder.start()
+        byedpi = proc
+        State.log(tr("byedpi: старт, socks={}, параметры: {}", socksPort, args.joinToString(" ")))
+        Thread {
+            runCatching {
+                proc.inputStream.bufferedReader().forEachLine { line ->
+                    State.log("byedpi: $line")
+                    if (line.contains("panic", ignoreCase = true) ||
+                        line.contains("error", ignoreCase = true) ||
+                        line.contains("fail", ignoreCase = true)
+                    ) {
+                        State.error = line.trim()
+                    }
+                }
+            }
+            if (byedpi === proc) byedpi = null
+            State.log(
+                tr("byedpi: клиент остановился (код {})", runCatching { proc.waitFor() }.getOrDefault(-999)),
+            )
+        }.apply { isDaemon = true; start() }
+
+        val deadline = System.currentTimeMillis() + 5_000
+        var open = false
+        while (!open && System.currentTimeMillis() < deadline) {
+            open = runCatching {
+                java.net.Socket().use {
+                    it.connect(java.net.InetSocketAddress(Config.LISTEN, socksPort), 300)
+                }
+                true
+            }.getOrDefault(false)
+            if (!open) Thread.sleep(100)
+        }
+        if (!open) {
+            State.log(
+                tr("byedpi: клиент не открыл порт {} за 5 секунд ", socksPort) +
+                    tr("(процесс {})", if (proc.isAlive) "жив" else "умер"),
+            )
+        }
+        return if (open) socksPort else -socksPort
+    }
+
+    private fun stopByedpi() {
+        byedpi?.let { proc ->
+            runCatching { proc.destroy() }
+            runCatching { proc.waitFor() }
+        }
+        byedpi = null
+    }
+
+    /**
      * Routing lists ready for the kernel.
      *
      * `geoip:xx` and `geosite:xx` names a category inside the geo files; an unknown category makes
@@ -1321,6 +1395,7 @@ class ProxyService : Service() {
         stopNaive()
         stopSingBox()
         stopAwg()
+        stopByedpi()
         reader = null
         State.running = false
         State.ready = false
@@ -1613,6 +1688,9 @@ class ProxyService : Service() {
 
         /** The loopback SOCKS door of the awgsocks client (AmneziaWG); its own shift again. */
         fun awgSocksPort(userPort: Int): Int = shiftPort(userPort, 500)
+
+        /** The loopback SOCKS door of the byedpi client (ByeDPI); its own shift again. */
+        fun byedpiSocksPort(userPort: Int): Int = shiftPort(userPort, 600)
 
         private fun shiftPort(base: Int, shift: Int): Int {
             val value = base + shift

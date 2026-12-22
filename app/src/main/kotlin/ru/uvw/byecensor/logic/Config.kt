@@ -313,9 +313,11 @@ object Config {
             tr("нужен локальный порт клиента (mieru/naive): без него трафику некуда идти")
         }
         val door = JSONObject().put("address", LISTEN).put("port", uplinkPort)
-        if (uplinkUser.isNotBlank() && uplinkPass.isNotBlank()) {
+        if (uplinkUser.isNotBlank() && uplinkPass.isNotBlank() && server.protocol != Server.BYEDPI) {
             // the local client's SOCKS door is password-protected: any app on the phone could
-            // otherwise use it directly, past our auth, routing and counters
+            // otherwise use it directly, past our auth, routing and counters. ByeDPI has no
+            // authentication at all — a users block there would only make xray offer a method
+            // the client never advertised
             door.put("users", JSONArray().put(
                 JSONObject().put("user", uplinkUser).put("pass", uplinkPass),
             ))

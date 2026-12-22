@@ -58,6 +58,10 @@ jobs:
       - name: Fetch the awgsocks client
         run: ./scripts/fetch-awgsocks.sh
 
+      # And byedpi: a local SOCKS proxy that desyncs packets for DPI bypass (no server involved).
+      - name: Fetch the byedpi client
+        run: ./scripts/fetch-byedpi.sh
+
       # Five kilobytes of C: clearing close-on-exec on the tun descriptor. Without it the kernel
       # is started with a descriptor number that means nothing on Android.
       - name: Build the fd helper

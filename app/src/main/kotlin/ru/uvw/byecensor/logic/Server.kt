@@ -69,7 +69,8 @@ data class Server(
         require(protocol != NAIVE) {
             tr("у naive нет аутбаунда xray: трафик в него несёт локальный клиент")
         }
-        require(protocol != HYSTERIA2 && protocol != TUIC && protocol != AMNEZIAWG) {
+        require(protocol != HYSTERIA2 && protocol != TUIC && protocol != AMNEZIAWG &&
+            protocol != BYEDPI) {
             tr("у этого протокола нет аутбаунда xray: трафик в него несёт локальный клиент")
         }
         val outbound = JSONObject().put("tag", "proxy").put("protocol", protocol)
@@ -201,6 +202,7 @@ data class Server(
             HYSTERIA2 -> hysteria2Link()
             TUIC -> tuicLink()
             AMNEZIAWG -> raw.trim() + "\n"
+            BYEDPI -> ""
             else -> ""
         }
     }
@@ -373,10 +375,13 @@ data class Server(
         /** AmneziaWG: a WireGuard-profile with obfuscation, carried by the awgsocks client. */
         const val AMNEZIAWG = "amneziawg"
 
+        /** ByeDPI: not a wire protocol at all, a local DPI-bypass proxy xray dials on loopback. */
+        const val BYEDPI = "byedpi"
+
         /** Whether the protocol's kernel is a process this app starts itself, not xray's own dial. */
         fun isLocalClient(protocol: String): Boolean =
             protocol == MIERU || protocol == NAIVE || protocol == HYSTERIA2 || protocol == TUIC ||
-                protocol == AMNEZIAWG
+                protocol == AMNEZIAWG || protocol == BYEDPI
 
         /** A dotted quad. Anything else in `ipAddress` is treated as a name — see [mieruServerAddresses]. */
         private val IP_LITERAL = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")

@@ -48,6 +48,10 @@ unzip -l "$APK" 2>/dev/null | grep -q 'lib/arm64-v8a/libsingbox.so' \
 unzip -l "$APK" 2>/dev/null | grep -q 'lib/arm64-v8a/libawgsocks.so' \
   || fail "в APK нет lib/arm64-v8a/libawgsocks.so — собрано без scripts/fetch-awgsocks.sh"
 
+# 1ж. Клиент byedpi: локальный обход DPI (SOCKS на loopback, без сервера).
+unzip -l "$APK" 2>/dev/null | grep -q 'lib/arm64-v8a/libbyedpi.so' \
+  || fail "в APK нет lib/arm64-v8a/libbyedpi.so — собрано без scripts/fetch-byedpi.sh"
+
 # 3. Объём: с ядром и клиентом mieru APK весит около 38 МБ, без ядра — около 6. Ловим и
 #    случай, когда бинарь есть, но пустой (оборванная закачка).
 [ "$SIZE" -gt 25000000 ] || fail "APK подозрительно мал: $SIZE байт (с двумя движками ожидается ~31 МБ)"
