@@ -620,5 +620,12 @@ internal object I18nZh {
         "проверить whatsapp-прокси" to "检查 WhatsApp 代理",
         "проверяю прокси WhatsApp…" to "正在检查 WhatsApp 代理…",
         "порты WhatsApp выключены" to "WhatsApp 端口已关闭",
+        "Протоколы" to "协议",
+        "Что можно использовать" to "可以使用的协议",
+        "Протоколы через сервер или туннель: VLESS, VMess, Trojan, Shadowsocks " to "通过服务器或隧道的协议：VLESS、VMess、Trojan、Shadowsocks ",
+        "(включая 2022), mieru, NaiveProxy, Hysteria2, TUIC и AmneziaWG. " to "（包括 2022）、mieru、NaiveProxy、Hysteria2、TUIC 和 AmneziaWG。",
+        "Для всех них трафик выходит с адреса сервера.\n\n" to "这些协议的流量都从服务器地址发出。\n\n",
+        "Отдельно есть ByeDPI — локальный обход DPI без сервера и без смены IP " to "另外还有 ByeDPI — 本地绕过 DPI，无服务器，IP 不变 ",
+        "(включается в «Настройках» → «Серверы»; там же подбор параметров)." to "（在「设置」→「服务器」中开启；参数选择也在那里）。",
     )
 }

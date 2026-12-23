@@ -2,6 +2,12 @@
 
 Releases are tagged `vX.Y.Z`. Entries here are the source of the GitHub release notes.
 
+## 0.36.4
+
+- README intro and the in-app help now name every supported protocol (VLESS, VMess, Trojan,
+  Shadowsocks including 2022, mieru, NaiveProxy, Hysteria2, TUIC, AmneziaWG) and mention ByeDPI as
+  the local DPI bypass with no server and no IP change.
+
 ## 0.36.3
 
 - The WhatsApp check moved out of "проверить прокси" into its own menu item "проверить

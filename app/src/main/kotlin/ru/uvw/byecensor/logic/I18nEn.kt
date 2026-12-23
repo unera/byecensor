@@ -620,5 +620,12 @@ internal object I18nEn {
         "проверить whatsapp-прокси" to "test the WhatsApp proxy",
         "проверяю прокси WhatsApp…" to "checking the WhatsApp proxy…",
         "порты WhatsApp выключены" to "WhatsApp ports are off",
+        "Протоколы" to "Protocols",
+        "Что можно использовать" to "What you can use",
+        "Протоколы через сервер или туннель: VLESS, VMess, Trojan, Shadowsocks " to "Protocols through a server or a tunnel: VLESS, VMess, Trojan, Shadowsocks ",
+        "(включая 2022), mieru, NaiveProxy, Hysteria2, TUIC и AmneziaWG. " to "(including 2022), mieru, NaiveProxy, Hysteria2, TUIC and AmneziaWG. ",
+        "Для всех них трафик выходит с адреса сервера.\n\n" to "For all of them the traffic leaves from the server's address.\n\n",
+        "Отдельно есть ByeDPI — локальный обход DPI без сервера и без смены IP " to "Separately, there is ByeDPI — a local DPI bypass with no server and no IP change ",
+        "(включается в «Настройках» → «Серверы»; там же подбор параметров)." to "(enabled in \"Settings\" → \"Servers\"; the parameter search is there too).",
     )
 }

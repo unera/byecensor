@@ -84,6 +84,20 @@ class HelpActivity : AppCompatActivity() {
             })
         })
 
+        section(root, tr("Протоколы"), tr("Что можно использовать")); root.addView(Ui.card(this).apply {
+            addView(TextView(this@HelpActivity).apply {
+                text = tr("Протоколы через сервер или туннель: VLESS, VMess, Trojan, Shadowsocks ") +
+                    tr("(включая 2022), mieru, NaiveProxy, Hysteria2, TUIC и AmneziaWG. ") +
+                    tr("Для всех них трафик выходит с адреса сервера.\n\n") +
+                    tr("Отдельно есть ByeDPI — локальный обход DPI без сервера и без смены IP ") +
+                    tr("(включается в «Настройках» → «Серверы»; там же подбор параметров).")
+                textSize = 14f
+                setTextColor(Color.parseColor("#c9c9c9"))
+                setPadding(0, dp(6), 0, 0)
+                setLineSpacing(dp(4).toFloat(), 1f)
+            })
+        })
+
         section(root, tr("Приложения"), tr("Куда вписать адрес прокси. Хост, порт, логин и пароль — в «Настройках» → «Параметры подключения»"))
 
         article(

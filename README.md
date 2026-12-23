@@ -1,7 +1,10 @@
 # Bye, Censor!
 
 A local SOCKS5 proxy for Android that runs an Xray kernel as a plain process — with **no**
-`VpnService`, unless you turn the tun mode on yourself.
+`VpnService`, unless you turn the tun mode on yourself. It speaks **VLESS, VMess, Trojan,
+Shadowsocks (including 2022), mieru, NaiveProxy, Hysteria2, TUIC and AmneziaWG** — every one of
+them through a server or a VPN tunnel — plus **ByeDPI**, a local DPI bypass that needs no server
+and keeps the phone's own IP address.
 
 ## Why
 
@@ -40,6 +43,11 @@ VPN icon those apps check for. Banks and government services will refuse to work
 - imports **AmneziaWG** profiles — the `.conf` text, the native AmneziaVPN `vpn://` link, or
   `amneziawg://`/`awg://`/`wireguard://`/`wg://` — and carries them through a local awgsocks client
   (`libawgsocks.so`: amneziawg-go over a userspace netstack, loopback SOCKS door), same as the rest;
+- runs **ByeDPI** (`libbyedpi.so`, built from the pinned upstream source) as another uplink, like
+  mieru/naive/sing-box/AmneziaWG: xray keeps the ingress, routing and counters, byedpi desyncs
+  packets on the way out — no server and no tunnel, the exit address is still the phone's own.
+  Toggle "ByeDPI в списке подключений" on the Servers screen, edit its arguments, and use
+  "Подобрать параметры ByeDPI" to test a list of strategies against your sites;
 - two domain lists decide the route: "direct" (always bypass the server) and "always through the
   server" (wins over the first one, so `ru` direct plus `2ip.ru` proxied works as written);
 - optionally downloads geoip.dat/geosite.dat from one of three sources (Loyalsoldier, runetfreedom,
