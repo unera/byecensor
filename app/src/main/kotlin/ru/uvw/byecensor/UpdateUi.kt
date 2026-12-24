@@ -29,13 +29,16 @@ object UpdateUi {
         file: File,
         onDecline: () -> Unit = {},
         onStarted: () -> Unit = {},
+        onDismiss: () -> Unit = {},
     ) {
-        AlertDialog.Builder(activity)
+        val dialog = AlertDialog.Builder(activity)
             .setTitle(tr("Обновление {} уже скачано", version))
             .setMessage(tr("Установить сейчас?"))
-            .setPositiveButton(tr("Установить")) { _, _ -> install(activity, file, onStarted) }
+            .setPositiveButton(tr("Установить")) { _, _ -> install(activity, file, onStarted, onDismiss) }
             .setNegativeButton(tr("Позже")) { _, _ -> onDecline() }
-            .show()
+            .create()
+        dialog.setOnDismissListener { onDismiss() }
+        dialog.show()
     }
 
     /**
@@ -45,9 +48,9 @@ object UpdateUi {
      * that this app cannot open by itself. Saying that in words beats a button that silently
      * does nothing.
      */
-    fun install(activity: AppCompatActivity, file: File, onStarted: () -> Unit = {}) {
+    fun install(activity: AppCompatActivity, file: File, onStarted: () -> Unit = {}, onDismiss: () -> Unit = {}) {
         if (!Updater.canInstall(activity)) {
-            AlertDialog.Builder(activity)
+            val dialog = AlertDialog.Builder(activity)
                 .setTitle(tr("Нужно разрешение на установку"))
                 .setMessage(
                     tr("Android не разрешает приложениям ставить APK без согласия. Откроется ") +
@@ -61,7 +64,9 @@ object UpdateUi {
                         }
                 }
                 .setNegativeButton(tr("Отмена"), null)
-                .show()
+                .create()
+            dialog.setOnDismissListener { onDismiss() }
+            dialog.show()
             return
         }
         runCatching { Updater.install(activity, file) }

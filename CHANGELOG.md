@@ -2,6 +2,16 @@
 
 Releases are tagged `vX.Y.Z`. Entries here are the source of the GitHub release notes.
 
+## 0.36.5
+
+- The GitHub update check moved off the main screen and onto a timer: the last check date is
+  persisted, the timer starts with the app/service/boot and waits until last check + interval
+  (zero or negative delay means check right away), then reschedules itself. Rescheduled when the
+  interval is changed or "Проверить обновления" is pressed. Opening the main screen now only looks
+  for an already downloaded update and offers it — no network check there.
+- While a downloaded update is waiting and its install dialog is on the main screen, the autostart
+  of apps is held back (the arm stays on); it resumes as soon as the dialog is dismissed.
+
 ## 0.36.4
 
 - README intro and the in-app help now name every supported protocol (VLESS, VMess, Trojan,

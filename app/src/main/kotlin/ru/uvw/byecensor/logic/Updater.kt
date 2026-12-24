@@ -2,6 +2,8 @@ package ru.uvw.byecensor.logic
 
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
@@ -10,6 +12,10 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+import ru.uvw.byecensor.store.Store
 
 /**
  * A newer release, looked up on GitHub and put on the phone.
@@ -212,6 +218,78 @@ object Updater {
         } catch (error: Throwable) {
             connection.disconnect()
             throw error
+        }
+    }
+}
+
+/**
+ * The update check on a timer, not on a screen.
+ *
+ * The app is often closed or sitting on another screen when a new release appears, so "look
+ * when the main screen opens" missed releases for days. The last check date is stored
+ * ([Store.lastUpdateCheck]); on start the timer waits until that date plus the chosen
+ * interval, and when the date is already past it runs right away. One timer for the process,
+ * rescheduled after every check and whenever the interval changes.
+ */
+object UpdateScheduler {
+    private val executor = Executors.newSingleThreadScheduledExecutor { runnable ->
+        Thread(runnable, "update-check").apply { isDaemon = true }
+    }
+    private val main = Handler(Looper.getMainLooper())
+    private var future: ScheduledFuture<*>? = null
+
+    /** Called on the main thread when a new release has just been downloaded. */
+    @Volatile var onUpdateAvailable: (() -> Unit)? = null
+
+    /** Start the timer if it is not running yet. */
+    @Synchronized
+    fun ensure(context: Context) {
+        val app = context.applicationContext
+        if (future?.isDone == false) return
+        scheduleLocked(app)
+    }
+
+    /** The interval or the last-check date changed: rebuild the timer from scratch. */
+    @Synchronized
+    fun reschedule(context: Context) {
+        future?.cancel(false)
+        future = null
+        scheduleLocked(context.applicationContext)
+    }
+
+    private fun scheduleLocked(app: Context) {
+        val store = Store(app)
+        val interval = Updater.Interval.of(store.updateInterval)
+        if (interval == Updater.Interval.NEVER) return
+        val now = System.currentTimeMillis()
+        val last = store.lastUpdateCheck
+        val due = if (last <= 0L) now else last + interval.hours * 3_600_000L
+        val delay = (due - now).coerceAtLeast(0L)
+        future = executor.schedule({ check(app) }, delay, TimeUnit.MILLISECONDS)
+    }
+
+    private fun check(app: Context) {
+        val store = Store(app)
+        val interval = Updater.Interval.of(store.updateInterval)
+        if (interval == Updater.Interval.NEVER) return
+        val pendingVersion = store.pendingUpdateVersion
+        val waiting = pendingVersion != null &&
+            Updater.newer(pendingVersion, Updater.currentVersion(app)) &&
+            store.pendingUpdate(app) != null
+        if (!waiting) {
+            store.lastUpdateCheck = System.currentTimeMillis()
+            val outcome = Updater.checkAndDownload(app)
+            val version = outcome.version
+            val file = outcome.file
+            if (version != null && file != null) {
+                store.pendingUpdateVersion = version
+                store.pendingUpdateFile = file.name
+                main.post { onUpdateAvailable?.invoke() }
+            }
+        }
+        synchronized(this) {
+            future = null
+            scheduleLocked(app)
         }
     }
 }

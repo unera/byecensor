@@ -10,6 +10,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import ru.uvw.byecensor.logic.UpdateScheduler
 import ru.uvw.byecensor.store.Store
 
 /**
@@ -27,6 +28,8 @@ class BootReceiver : BroadcastReceiver() {
         ) {
             return
         }
+        // the update timer starts with the app at boot, even when the proxy itself is not started
+        runCatching { UpdateScheduler.ensure(context) }
         val store = Store(context)
         if (!store.autostart || store.servers.isEmpty()) return
         val started = runCatching { ProxyService.start(context) }

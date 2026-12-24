@@ -31,6 +31,7 @@ import ru.uvw.byecensor.logic.Probe
 import ru.uvw.byecensor.logic.Server
 import ru.uvw.byecensor.logic.Traffic
 import ru.uvw.byecensor.logic.Updater
+import ru.uvw.byecensor.logic.UpdateScheduler
 import ru.uvw.byecensor.store.Store
 
 /**
@@ -61,9 +62,8 @@ class MainActivity : AppCompatActivity() {
     private val ticker = Handler(Looper.getMainLooper())
     /** Last measured latency per configuration id, in milliseconds. */
     private val latency = mutableMapOf<String, Int>()
-    /** Один запрос к GitHub за одно открытие экрана, сколько бы раз он ни возобновлялся. */
+    /** Один вопрос про установку за одно открытие экрана, сколько бы раз он ни возобновлялся. */
     private var updateAsked = false
-    private var updateCheckStarted = false
     /** Последний честный ответ порта: спрашивали сокетом, а не флагом в памяти. */
     private var kernelAlive = false
     private var kernelMisses = 0
@@ -83,6 +83,9 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(this)
+        // the update check lives on a timer in the process, not on this screen: it has to keep
+        // working while the person is on other screens or the app is in the background
+        UpdateScheduler.ensure(this)
         // the list opens or stays folded exactly as the person left it
         expanded = store.listExpanded
         val root = LinearLayout(this).apply {
@@ -142,8 +145,12 @@ class MainActivity : AppCompatActivity() {
         // Порядок: сначала вопрос про скачанное обновление, потом всё остальное. Если человек
         // ушёл на другой экран и вернулся, вопрос вернётся вместе с ним — как и обещано.
         updateAsked = false
+        // only the downloaded update is looked for here; the network check belongs to the timer
         askInstallUpdate()
-        lookForUpdate()
+        UpdateScheduler.onUpdateAvailable = {
+            updateAsked = false
+            askInstallUpdate()
+        }
         // прокси живёт всегда: приложение открыто — значит локальный порт уже слушает, и
         // приложениям не нужно ждать, пока человек нажмёт что-то
         if (!ProxyService.State.running) ProxyService.start(this)
@@ -173,6 +180,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        UpdateScheduler.onUpdateAvailable = null
         ticker.removeCallbacksAndMessages(null)
         super.onPause()
     }
@@ -233,42 +241,17 @@ class MainActivity : AppCompatActivity() {
             // обновление уже установлено (или файл от другой версии): вопрос больше не про что
             store.pendingUpdateVersion = null
             store.pendingUpdateFile = null
+            AppLaunch.fireIfArmed(this)
             return
         }
-        // «Позже» не отменяет обновление: файл остаётся, и следующий вход спросит снова
+        // «Позже» не отменяет обновление: файл остаётся, и следующий вход спросит снова.
+        // Пока диалог в полёте, автозапуск приложений отложен (AppLaunch.fireIfArmed вернёт его
+        // к жизни, как только диалог закроется)
         UpdateUi.offerInstall(
             this, version, file,
             onDecline = { result.text = tr("обновление {} ждёт: спрошу при следующем входе", version) },
-            // the waiting update is cleared only when the running version actually changes:
-            // a failed install must leave the offer in place for the next try
-            onStarted = {},
+            onDismiss = { AppLaunch.fireIfArmed(this) },
         )
-    }
-
-    /**
-     * Look for a newer release — by the schedule from the settings, in the background.
-     *
-     * Nothing is said while it runs: a check that fails (no network, GitHub down, a phone behind
-     * a captive portal) is not news, and saying it on every launch would train the person to
-     * ignore this screen's messages. A downloaded update, on the other hand, does speak.
-     */
-    private fun lookForUpdate() {
-        if (updateCheckStarted) return
-        updateCheckStarted = true
-        if (!store.updateDue()) return
-        if (store.pendingUpdate(this) != null) return
-        store.lastUpdateCheck = System.currentTimeMillis()
-        Thread {
-            val outcome = Updater.checkAndDownload(this)
-            val version = outcome.version ?: return@Thread
-            val file = outcome.file ?: return@Thread
-            store.pendingUpdateVersion = version
-            store.pendingUpdateFile = file.name
-            runOnUiThread {
-                updateAsked = false
-                askInstallUpdate()
-            }
-        }.apply { isDaemon = true }.start()
     }
 
     /**

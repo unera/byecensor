@@ -28,6 +28,7 @@ import ru.uvw.byecensor.logic.Probe
 import ru.uvw.byecensor.logic.Routing
 import ru.uvw.byecensor.logic.Server
 import ru.uvw.byecensor.logic.Updater
+import ru.uvw.byecensor.logic.UpdateScheduler
 import ru.uvw.byecensor.store.Store
 import java.io.File
 
@@ -202,6 +203,7 @@ class SectionActivity : AppCompatActivity() {
                 .setTitle(tr("Проверять обновления"))
                 .setSingleChoiceItems(options, Updater.Interval.entries.indexOf(interval)) { dialog, which ->
                     store.updateInterval = Updater.Interval.entries[which].key
+                    UpdateScheduler.reschedule(this)
                     dialog.dismiss()
                     render()
                 }
@@ -265,6 +267,8 @@ class SectionActivity : AppCompatActivity() {
         button.alpha = 0.6f
         button.text = tr("проверяю…")
         state.text = ""
+        store.lastUpdateCheck = System.currentTimeMillis()
+        UpdateScheduler.reschedule(this)
         Thread {
             val outcome = Updater.checkAndDownload(this)
             runOnUiThread {
@@ -288,6 +292,7 @@ class SectionActivity : AppCompatActivity() {
                 UpdateUi.offerInstall(
                     this, version, file,
                     onDecline = { toast(tr("обновление {} ждёт: спрошу на главном экране", version)) },
+                    onDismiss = { AppLaunch.fireIfArmed(this) },
                 )
             }
         }.apply { isDaemon = true }.start()

@@ -10,6 +10,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import ru.uvw.byecensor.logic.Autostart
+import ru.uvw.byecensor.logic.Updater
 import ru.uvw.byecensor.store.Store
 
 /**
@@ -85,9 +86,20 @@ object AppLaunch {
     /** Called when the kernel answered on its port. Does nothing unless armed. */
     fun fireIfArmed(context: Context) {
         if (!armed) return
-        armed = false
         val app = context.applicationContext
         val store = Store(app)
+        // A downloaded update is offered on the main screen as soon as it opens; launching the
+        // autostart apps over that dialog would hide it and leave the phone on the old version.
+        // The arm stays on and the dialog's dismissal calls fireIfArmed again.
+        val pendingVersion = store.pendingUpdateVersion
+        if (pendingVersion != null &&
+            Updater.newer(pendingVersion, Updater.currentVersion(app)) &&
+            store.pendingUpdate(app) != null
+        ) {
+            ProxyService.State.event(tr("автозапуск приложений отложен: ждёт установки обновления {}", pendingVersion))
+            return
+        }
+        armed = false
         val apps = store.launchApps
         if (apps.isEmpty()) return
         val delays = Autostart.delays(apps.size, store.launchFirstDelay, store.launchBetweenDelay)

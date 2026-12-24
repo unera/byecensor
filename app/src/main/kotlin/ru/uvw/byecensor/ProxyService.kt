@@ -24,6 +24,7 @@ import ru.uvw.byecensor.logic.AmneziaWg
 import ru.uvw.byecensor.logic.Byedpi
 import ru.uvw.byecensor.logic.SingBox
 import ru.uvw.byecensor.logic.Traffic
+import ru.uvw.byecensor.logic.UpdateScheduler
 import ru.uvw.byecensor.store.Store
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -192,6 +193,7 @@ class ProxyService : Service() {
         // moment when a stray can be told apart from a restart in flight.
         killStrayKernels()
         startFrontPorts()
+        runCatching { UpdateScheduler.ensure(this) }
         val started = runCatching { launchKernel() }
         started.onSuccess {
             holdWakeLock()
