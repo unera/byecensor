@@ -30,11 +30,12 @@ object SingBox {
         user: String,
         password: String,
         dnsServers: List<String> = emptyList(),
+        serverAddress: String = server.host,
     ): JSONObject {
         val outbound = JSONObject()
             .put("type", server.protocol)
             .put("tag", "proxy")
-            .put("server", server.host)
+            .put("server", serverAddress)
             .put("server_port", server.port)
             .put(
                 "tls",
@@ -63,7 +64,11 @@ object SingBox {
             .put("inbounds", JSONArray().put(inbound))
             .put("outbounds", JSONArray().put(outbound))
             .put("route", JSONObject().put("final", "proxy"))
-        if (dnsServers.isNotEmpty()) {
+        // The server address was already resolved by the app through Android's own resolver.
+        // sing-box's DNS would send queries straight at the Wi-Fi router, and routers commonly
+        // refuse UDP/53 from the phone (the log said "192.168.1.1:53: connection refused") — so
+        // when the server is an IP literal there is nothing left for sing-box to look up.
+        if (dnsServers.isNotEmpty() && !Mieru.isIpLiteral(serverAddress)) {
             val servers = JSONArray()
             for ((index, address) in dnsServers.withIndex()) {
                 servers.put(

@@ -171,6 +171,11 @@ class ProxyService : Service() {
     }
 
     private fun startEverythingLocked(): Boolean {
+        // Two start requests can arrive before the first kernel is up (a fast toggle, a service
+        // restart after upgrade, the tile): the second start must not launch a second kernel with
+        // its own fresh local-door credentials — the first xray would then talk to the second
+        // sing-box with the wrong password ("socks5: authentication failed", "connection closed").
+        if (kernel != null) return true
         // A cold start is the one moment the apps on the autostart list are meant to be opened:
         // armed here and fired when the kernel answers (see AppLaunch), so that a rebuild never
         // pulls the person out of what they are doing.
@@ -810,10 +815,16 @@ class ProxyService : Service() {
         require(binary.exists()) { tr("в приложении нет клиента sing-box (libsingbox.so)") }
         stopSingBox()
         val socksPort = singBoxSocksPort(Store(this).port)
+        // Resolve through Android's network stack, not sing-box's own UDP queries: the router's
+        // DNS at 192.168.1.1:53 refused the phone's UDP on Wi-Fi, and every Hysteria2/TUIC attempt
+        // died with "lookup xt.uvw.ru: connection refused" before QUIC even started.
+        val serverAddress = resolveForDial(server.host)
         val configFile = File(filesDir, "sing-box.json")
             .apply {
                 writeText(
-                    SingBox.clientConfig(server, socksPort, user, password, dnsServers()).toString(),
+                    SingBox.clientConfig(
+                        server, socksPort, user, password, dnsServers(), serverAddress,
+                    ).toString(),
                 )
             }
         val builder = ProcessBuilder(binary.absolutePath, "run", "-c", configFile.absolutePath)
@@ -858,6 +869,16 @@ class ProxyService : Service() {
             )
         }
         return if (open) socksPort else -socksPort
+    }
+
+    /** The server address as a literal: prefer IPv4, fall back to the system resolver's answer. */
+    private fun resolveForDial(host: String): String {
+        if (Mieru.isIpLiteral(host)) return host
+        return runCatching {
+            val all = java.net.InetAddress.getAllByName(host)
+            (all.firstOrNull { it is java.net.Inet4Address } ?: all.firstOrNull())
+                ?.hostAddress ?: host
+        }.getOrDefault(host)
     }
 
     /**

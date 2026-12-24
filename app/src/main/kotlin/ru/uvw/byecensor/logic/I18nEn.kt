@@ -526,6 +526,7 @@ internal object I18nEn {
         "телефон, и приложения без своих настроек прокси тоже. Но система видит VPN, а " to "phone, and apps without their own proxy settings too. But the system sees a VPN, and ",
         "тело ответа пустое" to "the response body is empty",
         "тест" to "test",
+        "тестировать всё" to "test all",
         "тесты" to "tests",
         "токен журнала не совпал" to "the journal token did not match",
         "токен короче 8 символов — такой подберут" to "the token is shorter than 8 characters — that one will be guessed",

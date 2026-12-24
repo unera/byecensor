@@ -29,6 +29,14 @@ object Journal {
 
     fun level(line: String): Level {
         val lower = line.lowercase()
+        // sing-box на Android всегда пробует прочитать packages.xml для process-правил;
+        // обычному приложению файл недоступен — это не наша проблема и не ошибка
+        if (lower.contains("initialize package manager") && lower.contains("packages.xml")) {
+            return Level.INFO
+        }
+        // строки тестов всегда жёлтые, даже если внутри есть слово «ошибка» или «timeout»:
+        // это отчёт о проверке, а не поломка самого журнала
+        if (lower.contains("тест [") || lower.contains("тест всех:")) return Level.WARN
         if (errors.any { lower.contains(it) }) return Level.ERROR
         if (warnings.any { lower.contains(it) }) return Level.WARN
         return Level.INFO

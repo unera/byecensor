@@ -662,7 +662,9 @@ class MainActivity : AppCompatActivity() {
         // taps.
         val key = buildString {
             append(expanded).append('|').append(selectedNow?.id).append('|')
-            for (server in servers) append(server.id).append(server.name).append(',')
+            for (server in servers) {
+                append(server.id).append(server.name).append(':').append(latency[server.id] ?: -1).append(',')
+            }
         }
         if (key == configsKey && configs.childCount > 0) return
         configsKey = key
@@ -841,11 +843,20 @@ class MainActivity : AppCompatActivity() {
             pending(tr("проверяю uplink…"))
             setProbesBusy(true)
             Thread {
-                val answer = Probe.server(server)
+                val answer = if (Probe.udpOnly(server.protocol)) {
+                    if (!running) {
+                        Probe.Result(false, tr("прокси не запущен — UDP-сервер проверяется через туннель"))
+                    } else if (!active) {
+                        Probe.Result(false, tr("UDP-сервер проверяется через туннель — сначала сделайте его активным"))
+                    } else {
+                        Probe.uplink(server, store.port, store.user, store.password)
+                    }
+                } else {
+                    Probe.server(server)
+                }
                 runOnUiThread {
                     showResult(answer)
-                    answer.text.substringAfter(tr("отвечает,")).trim().substringBefore(tr(" мс"))
-                        .toIntOrNull()?.let { latency[server.id] = it; refreshConfigs() }
+                    answer.ms?.let { latency[server.id] = it; refreshConfigs() }
                 }
             }.apply { isDaemon = true }.start()
         }
@@ -1061,8 +1072,7 @@ class MainActivity : AppCompatActivity() {
             }
             runOnUiThread {
                 showResult(answer)
-                answer.text.substringAfter(tr("отвечает,")).trim().substringBefore(tr(" мс"))
-                    .toIntOrNull()?.let { latency[server.id] = it; refreshConfigs() }
+                answer.ms?.let { latency[server.id] = it; refreshConfigs() }
             }
         }.apply { isDaemon = true }.start()
     }

@@ -15,6 +15,7 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -41,6 +42,10 @@ import java.io.File
 class SectionActivity : AppCompatActivity() {
     /** Поле журнала и его таймер живого обновления. */
     private var journalText: TextView? = null
+    private var journalTestButton: View? = null
+    private var journalCancelButton: View? = null
+    private var journalSpinner: View? = null
+    @Volatile private var testAllCancel = false
     private var journalTick: Runnable? = null
     private val journalHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private lateinit var store: Store
@@ -1459,7 +1464,25 @@ class SectionActivity : AppCompatActivity() {
      */
     private fun log() {
         header(title(), R.drawable.ic_refresh) { render() }
-        root.addView(Ui.button(this, tr("тест")) { journalTest() })
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), 0, dp(12), dp(8))
+        }
+        val startButton = Ui.button(this, tr("тестировать всё")) { journalTestAll() }
+        val cancelButton = Ui.button(this, tr("прервать тесты")) {
+            testAllCancel = true
+            toast(tr("останавливаю тесты…"))
+        }
+        val spinner = ProgressBar(this).apply { isIndeterminate = true }
+        controls.addView(startButton)
+        controls.addView(cancelButton)
+        controls.addView(spinner)
+        root.addView(controls)
+        journalTestButton = startButton
+        journalCancelButton = cancelButton
+        journalSpinner = spinner
+        updateTestAllUi()
         val lines = ProxyService.State.lines.takeLast(400)
         val text = TextView(this).apply {
             this.text = coloured(lines)
@@ -1525,142 +1548,169 @@ class SectionActivity : AppCompatActivity() {
     }
 
     /**
-     * Тест всех соединений из журнала: на каждое соединение — свой поток со своим префиксом.
-     *
-     * Три вопроса в каждом потоке: отвечает ли сервер, ходит ли через него прокси (с показом
-     * выходного IP) и какая скорость. Активное соединение проверяется через уже работающий
-     * локальный прокси, неактивное xray-соединение — через отдельное временное ядро на своём
-     * порту; mieru/naive без своего клиента проверяются только на доступность сервера.
+     * «Тестировать всё»: по очереди поднять каждое соединение, прогнать ping → прокси → QUIC,
+     * погасить и перейти к следующему. Если ping не прошёл — остальные проверки не запускаются.
+     * В конце — краткий итог по каждому соединению и возврат к прежнему выбору.
      */
-    private fun journalTest() {
+    @Volatile private var testingAll = false
+
+    private fun updateTestAllUi() {
+        if (testingAll) {
+            journalTestButton?.visibility = View.GONE
+            journalCancelButton?.visibility = View.VISIBLE
+            journalSpinner?.visibility = View.VISIBLE
+        } else {
+            journalTestButton?.visibility = View.VISIBLE
+            journalCancelButton?.visibility = View.GONE
+            journalSpinner?.visibility = View.GONE
+        }
+    }
+
+    private fun journalTestAll() {
         val servers = store.servers
         if (servers.isEmpty()) {
             toast(tr("нет соединений"))
             return
         }
-        val selected = store.selected()
-        val speedUrl = store.speedUrl
-        val localPort = store.port
-        val localUser = store.user
-        val localPass = store.password
-        val geoDir = Geo.dir(filesDir)
-        val kernel = File(applicationInfo.nativeLibraryDir, "libxray.so")
-        for (server in servers) {
-            Thread({
-                try {
-                    runConnectionTest(
-                        server, selected, speedUrl, localPort, localUser, localPass, geoDir, kernel,
-                    )
-                } catch (error: Throwable) {
-                    ProxyService.State.log(
-                        tr("тест [{}]: сорвалось: {}", server.title(), error.message ?: error.javaClass.simpleName),
-                    )
+        if (testingAll) {
+            toast(tr("тест уже идёт"))
+            return
+        }
+        testingAll = true
+        testAllCancel = false
+        updateTestAllUi()
+        val original = store.selected()
+        ProxyService.State.log(tr("тест всех: старт, соединений {}", servers.size))
+        Thread({
+            var wasRunning = false
+            val summary = mutableListOf<String>()
+            try {
+                wasRunning = ProxyService.State.running || Probe.portOpen(store.port, timeoutMs = 700)
+                if (wasRunning) stopProxyAndWait()
+                for (server in servers) {
+                    if (testAllCancel) break
+                    val status = testOne(server)
+                    summary += tr("тест [{}] — {}", server.title(), status)
                 }
-            }, "test-${server.title()}").apply { isDaemon = true }.start()
+            } catch (error: Throwable) {
+                ProxyService.State.log(
+                    tr("тест всех: сорвалось: {}", error.message ?: error.javaClass.simpleName),
+                )
+            } finally {
+                stopProxyAndWait()
+                if (original != null) store.select(original)
+                if (wasRunning && original != null) ProxyService.start(this)
+                if (summary.isNotEmpty()) {
+                    ProxyService.State.log(tr("тест всех: итог"))
+                    for (line in summary) ProxyService.State.log(line)
+                }
+                if (testAllCancel) ProxyService.State.log(tr("тест всех: прервано"))
+                testingAll = false
+                runOnUiThread { updateTestAllUi() }
+                ProxyService.State.log(tr("тест всех: конец"))
+            }
+        }, "test-all").apply { isDaemon = true }.start()
+    }
+
+    /** Дождаться условия или таймаута; true — дождались. */
+    private fun waitUntil(timeoutMs: Long, condition: () -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (condition()) return true
+            Thread.sleep(100)
+        }
+        return condition()
+    }
+
+    private fun stopProxyAndWait() {
+        if (!ProxyService.State.running && !Probe.portOpen(store.port, timeoutMs = 150)) return
+        ProxyService.stop(this)
+        waitUntil(10_000) {
+            !ProxyService.State.running && !Probe.portOpen(store.port, timeoutMs = 150)
         }
     }
 
-    /** Три проверки одного соединения; всё пишется в журнал с префиксом «тест [имя]». */
-    private fun runConnectionTest(
-        server: Server,
-        selected: Server?,
-        speedUrl: String,
-        localPort: Int,
-        localUser: String,
-        localPass: String,
-        geoDir: File,
-        kernel: File,
-    ) {
+    /** Одно соединение: коннект, ping, proxy, quic (по цепочке), дисконнект; итог — одна строка статуса. */
+    private fun testOne(server: Server): String {
         val name = server.title()
-        fun j(message: String) = ProxyService.State.log(tr("тест [{}]: {}", name, message))
-        j(tr("старт"))
-        val active = selected?.id == server.id && ProxyService.State.running && ProxyService.State.ready
-        val serverCheck = when {
-            server.protocol == Server.BYEDPI ->
-                Probe.Result(true, tr("локальный обход DPI, сервер не нужен"))
-            active && Probe.udpOnly(server.protocol) ->
-                Probe.uplink(server, localPort, localUser, localPass)
-            else -> Probe.server(server)
-        }
-        j(tr("сервер — {}", serverCheck.text))
-        val xrayProtocol = !Server.isLocalClient(server.protocol)
-        var proxyText = tr("пропуск")
-        var speedText = tr("пропуск")
-        var quicText = tr("пропуск")
-        if (active) {
-            j(tr("прокси: проверяю через активное соединение"))
-            val p = Probe.proxy(localPort, localUser, localPass)
-            proxyText = p.text
-            j(tr("прокси — {}", p.text))
-            j(tr("скорость: проверяю"))
-            val s = Probe.speed(speedUrl, localPort, localUser, localPass)
-            speedText = s.text
-            j(tr("скорость — {}", s.text))
-            j(tr("QUIC: проверяю"))
-            val q = Probe.quic(localPort, localUser, localPass)
-            quicText = q.text
-            j(tr("QUIC — {}", q.text))
-        } else if (xrayProtocol) {
-            var process: Process? = null
-            val cfgFile = File(filesDir, "test-${server.id}.json")
-            try {
-                val testPort = java.net.ServerSocket(0).use { it.localPort }
-                val testUser = "test"
-                val testPass = "test-" + server.id.take(6)
-                val config = Config.build(server, testPort, testUser, testPass, viaServer = true)
-                cfgFile.writeText(config.toString())
-                val builder = ProcessBuilder(kernel.absolutePath, "run", "-c", cfgFile.absolutePath)
-                builder.environment()["XRAY_LOCATION_ASSET"] = geoDir.absolutePath
-                builder.environment()["TZ"] = java.util.TimeZone.getDefault().id
-                builder.redirectErrorStream(true)
-                builder.redirectOutput(File(filesDir, "test-${server.id}.log"))
-                process = builder.start()
-                var up = false
-                val deadline = System.currentTimeMillis() + 8000
-                while (System.currentTimeMillis() < deadline && !up) {
-                    up = Probe.portOpen(testPort, 250)
-                    if (!up) Thread.sleep(150)
-                }
-                if (!up) {
-                    proxyText = tr("не проверилось: временное ядро не подняло порт {} за 8 секунд", testPort)
-                    speedText = tr("пропущено")
-                    quicText = tr("пропущено")
-                    j(proxyText)
-                } else {
-                    j(tr("прокси: проверяю через отдельное ядро (порт {})", testPort))
-                    val p = Probe.proxy(testPort, testUser, testPass)
-                    proxyText = p.text
-                    j(tr("прокси — {}", p.text))
-                    j(tr("скорость: проверяю"))
-                    val s = Probe.speed(speedUrl, testPort, testUser, testPass)
-                    speedText = s.text
-                    j(tr("скорость — {}", s.text))
-                    j(tr("QUIC: проверяю"))
-                    val q = Probe.quic(testPort, testUser, testPass)
-                    quicText = q.text
-                    j(tr("QUIC — {}", q.text))
-                }
-            } catch (error: Throwable) {
-                proxyText = tr("не проверилось: {}", error.message ?: error.javaClass.simpleName)
-                speedText = tr("пропущено")
-                quicText = tr("пропущено")
-                j(proxyText)
-            } finally {
-                runCatching { process?.destroy() }
-                cfgFile.delete()
+        val parts = mutableListOf<String>()
+        val status = mutableListOf<String>()
+        val deadline = System.currentTimeMillis() + 10_000
+        fun left(): Int = (deadline - System.currentTimeMillis()).toInt()
+        fun result(): String = status.joinToString(", ")
+        try {
+            store.select(server)
+            ProxyService.start(this)
+            val up = waitUntil(left().coerceAtLeast(500).toLong()) {
+                testAllCancel || (ProxyService.State.running && ProxyService.State.ready)
             }
-        } else {
-            proxyText = tr("пропущено: соединение не выбрано (нужен свой клиент)")
-            speedText = tr("пропущено")
-            quicText = tr("пропущено")
-            j(tr("прокси: {}", proxyText))
-            j(tr("скорость: пропущено"))
-            j(tr("QUIC: пропущено"))
+            if (testAllCancel) {
+                parts += tr("прервано")
+                status += tr("прервано")
+                return result()
+            }
+            if (!up) {
+                parts += tr("timeout 10 с")
+                status += tr("timeout 10 с")
+                return result()
+            }
+            val port = store.port
+            val user = store.user
+            val pass = store.password
+            val pingLeft = left()
+            val ping = Probe.ping(port, user, pass, timeoutMs = pingLeft.coerceAtLeast(200))
+            if (!ping.ok) {
+                parts += tr("ping: {}", ping.text)
+                status += "ping fail"
+                return result()
+            }
+            parts += if (ping.ms != null) tr("ping {} мс", ping.ms) else "ping ok"
+            status += "ping ok"
+            if (testAllCancel) {
+                parts += tr("прервано")
+                status += tr("прервано")
+                return result()
+            }
+            if (left() <= 0) {
+                parts += "proxy: timeout 10 с"
+                status += "proxy timeout"
+                return result()
+            }
+            val proxy = Probe.proxy(port, user, pass, timeoutMs = left().coerceAtLeast(200))
+            if (!proxy.ok) {
+                parts += tr("proxy: {}", proxy.text)
+                status += "proxy fail"
+                return result()
+            }
+            parts += "proxy ok"
+            status += "proxy ok"
+            if (testAllCancel) {
+                parts += tr("прервано")
+                status += tr("прервано")
+                return result()
+            }
+            if (left() <= 0) {
+                parts += "quic: timeout 10 с"
+                status += "quic timeout"
+                return result()
+            }
+            val quic = Probe.quic(port, user, pass, timeoutMs = left().coerceAtLeast(200))
+            if (!quic.ok) {
+                parts += tr("quic: {}", quic.text)
+                status += "quic fail"
+                return result()
+            }
+            parts += "quic ok"
+            status += "quic ok"
+            return result()
+        } catch (error: Throwable) {
+            parts += tr("сорвалось: {}", error.message ?: error.javaClass.simpleName)
+            status += tr("сорвалось")
+            return result()
+        } finally {
+            ProxyService.State.log(tr("тест [{}]: {}", name, parts.joinToString("; ")))
+            stopProxyAndWait()
         }
-        ProxyService.State.event(
-            tr("предупреждение: тест [{}] — сервер: {}; прокси: {}; скорость: {}; QUIC: {}",
-                name, serverCheck.text, proxyText, speedText, quicText),
-        )
     }
 
     /** Links and subscriptions both arrive from the clipboard; this is where they are taken in. */

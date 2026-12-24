@@ -405,6 +405,8 @@ data class Server(
                 AmneziaWg.looksLikeConfig(link) -> listOfNotNull(AmneziaWg.server(link))
                 link.startsWith("vpn://", true) ->
                     listOfNotNull(AmneziaWg.decodeVpnLink(link)?.let { AmneziaWg.server(it.conf, it.name) })
+                link.startsWith("amnezia+data://", true) ->
+                    listOfNotNull(AmneziaWg.decodeSchemeLink(link)?.let { AmneziaWg.server(it.conf, it.name) })
                 link.startsWith("amneziawg://", true) || link.startsWith("awg://", true) ||
                     link.startsWith("wireguard://", true) || link.startsWith("wg://", true) ->
                     listOfNotNull(AmneziaWg.decodeSchemeLink(link)?.let { AmneziaWg.server(it.conf, it.name) })

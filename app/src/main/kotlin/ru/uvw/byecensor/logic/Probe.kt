@@ -20,8 +20,8 @@ import javax.net.ssl.SSLSocketFactory
  * принял логин или пароль" says more than `SocketTimeoutException`.
  */
 object Probe {
-    /** What came back: a short verdict, and whether it counts as success. */
-    data class Result(val ok: Boolean, val text: String)
+    /** What came back: a short verdict, whether it counts as success, and latency when measured. */
+    data class Result(val ok: Boolean, val text: String, val ms: Int? = null)
 
     /**
      * What the probe is doing right now.
@@ -94,8 +94,8 @@ object Probe {
                 Socket().use { socket ->
                     network?.let { runCatching { it.bindSocket(socket) } }
                     socket.connect(InetSocketAddress(server.host, server.port), timeoutMs)
-                    val ms = System.currentTimeMillis() - started
-                    Result(true, tr("{}:{} отвечает, {} мс", server.host, server.port, ms))
+                    val ms = (System.currentTimeMillis() - started).toInt()
+                    Result(true, tr("{}:{} отвечает, {} мс", server.host, server.port, ms), ms)
                 }
             } catch (error: IOException) {
                 Result(false, tr("{}:{} не отвечает: {}", server.host, server.port, error.message ?: "нет связи"))
@@ -117,9 +117,11 @@ object Probe {
      * measure some other listener.
      */
     fun uplink(server: Server, socksPort: Int, user: String, password: String, timeoutMs: Int = 8000): Result {
+        val started = System.currentTimeMillis()
         val ping = ping(socksPort, user, password, timeoutMs = timeoutMs)
+        val ms = System.currentTimeMillis() - started
         return if (ping.ok) {
-            Result(true, tr("{}:{} отвечает через туннель", server.host, server.port))
+            Result(true, tr("{}:{} отвечает через туннель, {} мс", server.host, server.port, ms), ms.toInt())
         } else {
             Result(false, tr("{}:{} через туннель не отвечает: {}", server.host, server.port, ping.text))
         }
@@ -164,9 +166,10 @@ object Probe {
         timeoutMs: Int = 8000,
     ): Result = try {
         at(tr("проверка через прокси"))
+        val started = System.currentTimeMillis()
         open(socksPort, user, password, targetHost, targetPort, timeoutMs).use {
             at(tr("ответ получен"))
-            Result(true, tr("туннель отвечает"))
+            Result(true, tr("туннель отвечает"), (System.currentTimeMillis() - started).toInt())
         }
     } catch (broken: Throwable) {
         Result(false, broken.message ?: tr("туннель не ответил"))
@@ -307,18 +310,21 @@ object Probe {
      * two arrived: that difference is the diagnosis.
      */
     fun proxy(port: Int, user: String, password: String, timeoutMs: Int = 12_000): Result {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        fun left(): Int = (deadline - System.currentTimeMillis()).toInt()
         at(tr("проверка через HTTPS"))
-        var secure = socksHttps(port, user, password, timeoutMs = timeoutMs)
-        if (!secure.ok) {
+        var secure = socksHttps(port, user, password, timeoutMs = left().coerceAtLeast(200))
+        if (!secure.ok && left() > 500) {
             // One more try: the tunnel, the DNS answer and the TLS session are warm after the
             // first attempt, and a remote that closes the connection before the handshake ends
             // (ifconfig.me does, ~3 s) is a race against latency rather than a broken proxy.
             at(tr("проверка через HTTPS ещё раз"))
-            secure = socksHttps(port, user, password, timeoutMs = timeoutMs)
+            secure = socksHttps(port, user, password, timeoutMs = left().coerceAtLeast(200))
         }
         if (secure.ok) return secure
+        if (left() <= 0) return Result(false, tr("timeout: {}", secure.text))
         at(tr("проверка через HTTP"))
-        val plain = socks(port, user, password, timeoutMs = timeoutMs)
+        val plain = socks(port, user, password, timeoutMs = left().coerceAtLeast(200))
         return when {
             plain.ok -> Result(
                 false,

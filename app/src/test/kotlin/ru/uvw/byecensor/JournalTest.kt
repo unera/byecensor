@@ -52,6 +52,27 @@ class JournalTest {
     }
 
     @Test
+    fun `sing-box package manager warning is ordinary info`() {
+        assertEquals(
+            Journal.Level.INFO,
+            Journal.level("23:48:34 hysteria2: WARN[0000] network: initialize package manager: read packages list: open /data/system/packages.xml: permission denied"),
+        )
+    }
+
+    @Test
+    fun `test report lines are warnings even when they mention an error`() {
+        assertEquals(
+            Journal.Level.WARN,
+            Journal.level("23:50:08 тест [amnezia]: ping 9 мс; proxy: ошибка: connection closed"),
+        )
+        assertEquals(
+            Journal.Level.WARN,
+            Journal.level("23:50:08 тест [mux] — ping ok, proxy ok, quic fail"),
+        )
+        assertEquals(Journal.Level.WARN, Journal.level("23:50:08 тест всех: итог"))
+    }
+
+    @Test
     fun `ordinary traffic lines stay grey`() {
         assertEquals(
             Journal.Level.INFO,

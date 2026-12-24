@@ -139,6 +139,16 @@ class AmneziaWgTest {
         assertEquals(Server.AMNEZIAWG, fromB64!!.protocol)
         assertEquals("m", fromB64.name)
 
+        val urlSafe = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(conf.toByteArray()) + "#amnezia+data"
+        val fromData = Server.parse("amnezia+data://$urlSafe")
+        assertNotNull(fromData)
+        assertEquals(Server.AMNEZIAWG, fromData!!.protocol)
+        assertEquals("amnezia+data", fromData.name)
+        assertEquals("82.147.89.168", fromData.host)
+        assertEquals(443, fromData.port)
+        assertEquals(conf, fromData.link().trim())
+
         val uri = "amneziawg://" +
             java.net.URLEncoder.encode("SFtJqdjW2bZpJZOzN3Cvhv2dwOa2yUfKkvFoG5OHp1M=", "UTF-8") +
             "@82.147.89.168:443?publickey=" +

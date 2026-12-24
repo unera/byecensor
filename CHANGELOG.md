@@ -2,6 +2,59 @@
 
 Releases are tagged `vX.Y.Z`. Entries here are the source of the GitHub release notes.
 
+## 0.36.12
+
+- Journal: the sing-box startup note about reading `/data/system/packages.xml` stays in the
+  log but is shown as ordinary info (grey), not an error, since it is a harmless Android
+  sandbox limitation in sing-box's package manager.
+
+## 0.36.11
+
+- Journal: test-all report lines (per-connection details, summary "тест [name] — ..." and
+  "тест всех: ..." headers) are painted yellow (warning level), even when they mention an error.
+
+## 0.36.10
+
+- Journal "тестировать всё": while tests run the button is replaced by a spinner and a
+  "прервать тесты" button; a summary block at the end lists every profile with
+  `ping ok, proxy ok, quic ok` (or the first failed step). Each profile test has a 10-second
+  deadline including connect, ping, proxy and QUIC; proxy probe honours the remaining time too.
+
+## 0.36.9
+
+- The journal's test button is now "тестировать всё": it disconnects the current profile, then
+  takes every profile in turn — connects it, runs `ping` (SOCKS CONNECT through the tunnel),
+  `прокси` and `QUIC`, and disconnects; one short line per profile goes to the journal. If `ping`
+  fails, proxy and QUIC are not run; if proxy fails, QUIC is not run. At the end the previously
+  selected profile is restored and, if the proxy was running before, connected again.
+
+## 0.36.8
+
+- A double service start (fast toggle / restart after upgrade) no longer launches the local client
+  twice with two different random SOCKS-door passwords: the second `startEverything` is a no-op
+  while the kernel is already up. Before this, xray spoke to the newly started sing-box with the
+  old password and every HTTPS attempt ended in `socks5: authentication failed` / `connection
+  closed` while a direct HTTP probe could still slip through.
+
+## 0.36.7
+
+- Hysteria2 and TUIC could fail on Wi-Fi with `lookup xt.uvw.ru: 192.168.1.1:53 connection refused`:
+  sing-box resolves its server address itself, and the router's DNS refused the app's UDP (the
+  same lookup through Android's resolver worked). The app now resolves the server host with the
+  system resolver, prefers IPv4 and hands sing-box an IP literal (TLS `server_name` stays the
+  original host/SNI), so sing-box needs no DNS for the server at all.
+
+## 0.36.6
+
+- Latency is now shown for every profile: the config list was rebuilt only when the key changed,
+  and latency was not part of that key, so a fresh measurement often stayed invisible until the
+  selection changed. The key now includes latency.
+- UDP-only protocols (Hysteria2, TUIC, AmneziaWG) now report a measured latency too: the tunnel
+  uplink probe carries its time in `Probe.Result.ms` instead of being scraped out of the message
+  text (which never had milliseconds for the tunnel probe). "Проверить сервер" in the details
+  dialog uses the tunnel probe for the active UDP profile.
+- Subscription links with the `amnezia+data://` scheme (Base64URL of the `.conf`) are accepted.
+
 ## 0.36.5
 
 - The GitHub update check moved off the main screen and onto a timer: the last check date is

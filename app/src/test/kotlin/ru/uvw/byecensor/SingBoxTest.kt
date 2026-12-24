@@ -129,6 +129,19 @@ class SingBoxTest {
     }
 
     @Test
+    fun `a pre-resolved address is dialed as an ip and needs no dns`() {
+        val server = Server.parse(hysteria)!!
+        val config = SingBox.clientConfig(
+            server, 1499, "u1", "p1", listOf("192.168.1.1"), "82.147.89.168",
+        )
+        val out = config.getJSONArray("outbounds").getJSONObject(0)
+        assertEquals("82.147.89.168", out.getString("server"))
+        assertEquals("xh.example.com", out.getJSONObject("tls").getString("server_name"))
+        assertNull(config.optJSONObject("dns"))
+        assertTrue(!out.has("domain_resolver"))
+    }
+
+    @Test
     fun `xray dials the loopback door, not the server itself`() {
         val server = Server.parse(hysteria)!!
         assertTrue(runCatching { server.outbound() }.isFailure)

@@ -17,7 +17,8 @@ import java.util.zip.Inflater
  * Links: the native AmneziaVPN share link `vpn://` is Base64URL of a Qt qCompress'ed JSON
  * container (uint32 big-endian uncompressed size + zlib). Inside, `containers[].awg.last_config`
  * is a JSON string whose `config` field is the `.conf` text. `amneziawg://`, `awg://`,
- * `wireguard://` and `wg://` carry either Base64 of the same text or a URI-shaped form
+ * `wireguard://`, `wg://` and gvpn's `amnezia+data://` carry either Base64 (URL-safe, padding
+ * optional) of the same text or a URI-shaped form
  * (`amneziawg://PRIVATE_KEY@host:port?publickey=…&address=…`).
  */
 object AmneziaWg {
