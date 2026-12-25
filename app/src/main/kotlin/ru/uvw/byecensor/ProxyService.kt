@@ -206,7 +206,6 @@ class ProxyService : Service() {
             watchTraffic()
             watchKeepAlive()
             watchGeo()
-            runCatching { JournalServer.start(this, Store(this).journalPort) }
         }
         started.onFailure { fail(it.message ?: tr("ядро не запустилось")) }
         return started.isSuccess

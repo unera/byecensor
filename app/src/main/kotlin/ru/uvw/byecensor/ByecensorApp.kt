@@ -19,5 +19,6 @@ class ByecensorApp : Application() {
         super.onCreate()
         AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
         I18n.apply(Store(this).language)
+        runCatching { McpServer.start(this) }
     }
 }

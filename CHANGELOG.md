@@ -2,6 +2,47 @@
 
 Releases are tagged `vX.Y.Z`. Entries here are the source of the GitHub release notes.
 
+## 0.36.19
+
+- MCP tool `journal_read`: returns journal lines directly (no file), optional `pattern` regex
+  and `limit` (last N lines, 1..1000), `only=app` to skip per-connection traffic; contract
+  bumped to `2026-12-25.2`.
+
+## 0.36.18
+
+- MCP contract version in `initialize` is now `2026-12-25.1` (date of the contract).
+
+## 0.36.17
+
+- MCP `initialize` now reports the tool contract version in `serverInfo.contract`
+  (`2024-11-05.1`); the suffix is bumped when the contract changes more than once a day.
+
+## 0.36.16
+
+- Added the local MCP server for byecensor (127.0.0.1, Bearer token): `POST /mcp`
+  (`initialize`, `tools/list`, `tools/call`) and `GET /mcp/events` (SSE
+  `notifications/tools/list_changed`).
+- Tools: `journal_export`, `config_get`, `config_set`, `status`; `status`/`journal_export`
+  work even when the proxy is stopped as long as the app process is alive.
+- ConfigActivity accepts `mcpPort`, `mcpToken`, `callbackPackage`; when the server starts it
+  sends an explicit broadcast `ru.uvw.byecensor.MCP_READY` to `callbackPackage`.
+
+## 0.36.15
+
+- Journal export and config activities no longer require the journal token (it was only in the
+  way for callers like a car head unit that cannot easily deliver it). The token setting was
+  removed from the app as well.
+
+## 0.36.14
+
+- Removed the local journal HTTP port (JournalServer, "Порт журнала" setting and the loopback
+  door). The journal is obtained only through the exported `ExportJournalActivity`: the caller
+  passes `token` and `path` (under Download, e.g. `/storage/emulated/0/Download/DSH/journal.txt`)
+  and the app writes the file.
+- Added exported `ConfigActivity` (`ru.uvw.byecensor.CONFIGURE`, link `byecensor://config?...`):
+  with the same token it can set `subscription`, `speedUrl`, `byedpiArgs`, `byedpiEnabled`,
+  `muxEnabled`, `viaServer`, `port`, `httpPort`.
+
 ## 0.36.13
 
 - Removed the periodic 30-second health ping through the tunnel: it was a constant, recognisable

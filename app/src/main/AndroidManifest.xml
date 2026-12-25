@@ -119,6 +119,26 @@
             </intent-filter>
         </activity>
 
+        <!-- Настройка параметров по запросу другого приложения (например адрес подписки):
+             без интерфейса, с тем же токеном, что и экспорт журнала. -->
+        <activity
+            android:name=".ConfigActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="ru.uvw.byecensor.CONFIGURE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="byecensor" android:host="config" />
+            </intent-filter>
+        </activity>
+
         <!-- Режим tun: единственный способ получить на Android tun-устройство — VpnService,
              а BIND_VPN_SERVICE — это то, чем система подтверждает, что служба имеет право
              просить интерфейс. Включается человеком, по умолчанию выключено -->

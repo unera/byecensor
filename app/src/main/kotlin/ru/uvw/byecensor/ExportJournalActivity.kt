@@ -7,7 +7,6 @@ import android.content.ContentValues
 import android.os.Bundle
 import android.provider.MediaStore
 import ru.uvw.byecensor.store.Store
-import java.security.MessageDigest
 
 /**
  * Put the journal where another app asks for it.
@@ -16,12 +15,9 @@ import java.security.MessageDigest
  * start intents — a DSH node on the same phone, for instance. It writes the journal to a file under
  * shared storage and says where, so the caller can read it afterwards.
  *
- * The door needs the installation's token: an exported activity that any app can start must not
- * hand out a log of everything the phone resolved just because somebody asked. No UI, no result
- * screen: it writes, answers with the path, and finishes.
+ * No UI, no result screen: it writes, answers with the path, and finishes.
  *
- * Extras, all optional except the token:
- * - `token`  — the token from the app's own journal settings;
+ * Extras, all optional:
  * - `path`   — absolute path under /storage/emulated/0/Download, e.g.
  *              `/storage/emulated/0/Download/DSH/journal.txt`;
  * - `folder` — relative folder under Download when `path` is not given (default `ByeCensor`);
@@ -35,13 +31,6 @@ class ExportJournalActivity : Activity() {
         super.onCreate(savedInstanceState)
         val store = Store(this)
         // a URI carries the same parameters as the extras: some callers can only open links
-        val token = param("token")
-        if (token.isEmpty() ||
-            !MessageDigest.isEqual(token.toByteArray(), store.journalToken.toByteArray())
-        ) {
-            finishWith(RESULT_CANCELED, null, tr("токен журнала не совпал"))
-            return
-        }
         // the same door exports the routing lists: `byecensor://routing?path=…` writes the YAML
         // only the two doors this activity knows; anything else is not a request we serve
         val what = (intent.data?.host ?: param("what").ifBlank { "journal" })
@@ -50,23 +39,11 @@ class ExportJournalActivity : Activity() {
             ru.uvw.byecensor.logic.Routing.format(store.directDomains, store.proxyDomains)
         } else {
             val onlyApp = param("only") == "app"
-            val lines = if (onlyApp) ProxyService.State.own else ProxyService.State.lines
-            // events first: they are short, they are what one reads after an incident, and in the
-            // journal proper they are buried under per-connection lines within minutes
-            val events = ProxyService.State.events.joinToString("\n")
-            buildString {
-                if (events.isNotBlank()) {
-                    appendLine(tr("=== события (последние {}) ===", ProxyService.State.events.size))
-                    appendLine(events)
-                    appendLine()
-                    appendLine(tr("=== журнал ==="))
-                }
-                append(lines.joinToString("\n").ifBlank { tr("журнал пуст") })
-            }
+            ru.uvw.byecensor.logic.JournalExport.text(onlyApp)
         }
 
         val (folder, name) = destination(what)
-        val written = runCatching { write(folder, name, text) }.getOrNull()
+        val written = runCatching { ru.uvw.byecensor.logic.JournalExport.write(this, folder, name, text) }.getOrNull()
         if (written == null) {
             finishWith(RESULT_CANCELED, null, tr("не удалось записать файл журнала"))
             return
@@ -93,36 +70,6 @@ class ExportJournalActivity : Activity() {
         val name = param("name").trim().takeUnless { it.isNullOrBlank() }
             ?: if (what == "routing") "routing.yaml" else "byecensor-journal.txt"
         return folder to name
-    }
-
-    /** Write through MediaStore: no permission needed, and the caller can read the file after. */
-    private fun write(folder: String, name: String, text: String): String? {
-        val resolver = contentResolver
-        val safeFolder = folder.split('/', '\\').filter { it.isNotBlank() && it != ".." && it != "." }
-            .joinToString("/")
-        val safeName = name.split('/', '\\').last().takeIf { it.isNotBlank() && it != ".." }
-            ?: "byecensor-journal.txt"
-        val relative = if (safeFolder.isBlank()) "Download" else "Download/$safeFolder"
-        // the same name twice is what a repeated export does: drop the previous copy, so the caller
-        // always reads the journal it just asked for and not the one from an hour ago
-        runCatching {
-            resolver.delete(
-                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND " +
-                    "${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
-                arrayOf(safeName, "$relative/"),
-            )
-        }
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
-            put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
-            // MediaStore stores the path with a trailing slash and matches the delete above
-            // against that form; writing the same form here is what makes the replacement work
-            put(MediaStore.MediaColumns.RELATIVE_PATH, "$relative/")
-        }
-        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
-        resolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } ?: return null
-        return "/storage/emulated/0/$relative/$safeName"
     }
 
     private fun finishWith(result: Int, path: String?, error: String?) {

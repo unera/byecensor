@@ -481,40 +481,6 @@ class SectionActivity : AppCompatActivity() {
         root.addView(Ui.line(this, tr("Эти значения вводятся в приложении, которое будет ходить через прокси")).apply {
             setPadding(dp(28), dp(10), dp(28), 0)
         })
-
-        // The journal's own door: a tool on this phone asks it for the log over loopback. Off by
-        // giving it port 0; without the right token the door answers "forbidden" and nothing else.
-        root.addView(Ui.title(this, tr("Доступ к журналу")).apply {
-            setPadding(dp(24), dp(18), dp(24), dp(4))
-        })
-        root.addView(valueRow(tr("Порт журнала"), store.journalPort.toString()) { value ->
-            val port = value.toIntOrNull()
-            if (port == null || (port != 0 && port !in 1024..65535)) {
-                toast(tr("0 — выключить, иначе порт от 1024 до 65535"))
-            } else {
-                store.journalPort = port
-                restartJournal()
-                saved()
-            }
-        })
-        root.addView(valueRow(tr("Токен журнала"), store.journalToken) { value ->
-            if (value.length < 8) {
-                toast(tr("токен короче 8 символов — такой подберут"))
-            } else {
-                store.journalToken = value
-                restartJournal()
-                saved()
-            }
-        })
-        root.addView(Ui.line(this, when {
-            store.journalPort > 0 ->
-                tr("Журнал доступен только с этого телефона: http://127.0.0.1:{}/", store.journalPort) +
-                    tr("journal?token=<токен> — и только пока работает прокси. Токен отличает ") +
-                    tr("инструмент от любого другого приложения на телефоне")
-            else ->
-                tr("Дверь закрыта: журнал можно прочитать только на экране «Журнал ядра» — ") +
-                    tr("долгое нажатие копирует его в буфер")
-        }).apply { setPadding(dp(28), dp(2), dp(28), dp(6)) })
     }
 
     /**
@@ -1790,12 +1756,6 @@ class SectionActivity : AppCompatActivity() {
         card.addView(Ui.line(this, current, mono = true))
         card.setOnClickListener { edit(name, current, done) }
         return card
-    }
-
-    /** Apply a changed port or token without waiting for the service to restart. */
-    private fun restartJournal() {
-        JournalServer.stop()
-        runCatching { JournalServer.start(this, store.journalPort) }
     }
 
     private fun edit(name: String, current: String, done: (String) -> Unit) {

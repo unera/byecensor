@@ -411,30 +411,6 @@ class Store(context: Context) {
         set(value) = prefs.edit().putInt("launch-between", Autostart.seconds(value)).apply()
 
     /**
-     * The port the journal door listens on, or 0 when there is no door.
-     *
-     * Loopback only, so the port says more about the app than about the phone: 11099 is next to the
-     * proxy's own 1099 and does not collide with it. The door asks for the token below, so a port
-     * alone is not an invitation.
-     */
-    var journalPort: Int
-        get() = prefs.getInt("journal-port", 11099)
-        set(value) = prefs.edit().putInt("journal-port", value).apply()
-
-    /** The token the local journal door asks for: minted once, then kept until edited. */
-    var journalToken: String
-        get() = prefs.getString("journal-token", null) ?: generateToken().also {
-            prefs.edit().putString("journal-token", it).apply()
-        }
-        set(value) = prefs.edit().putString("journal-token", value.trim()).apply()
-
-    private fun generateToken(): String {
-        val alphabet = "abcdefghijkmnopqrstuvwxyz253456789"
-        val random = java.security.SecureRandom()
-        return (1..24).map { alphabet[random.nextInt(alphabet.length)] }.joinToString("")
-    }
-
-    /**
      * Something the kernel reads has changed since it started.
      *
      * The screens set this when they save a value; the main screen restarts the kernel once, on
@@ -506,6 +482,20 @@ class Store(context: Context) {
     var subscription: String
         get() = prefs.getString("subscription", "") ?: ""
         set(value) = prefs.edit().putString("subscription", value.trim()).apply()
+
+    /** Local MCP server: 0 means off; token is compared as a shared password. */
+    var mcpPort: Int
+        get() = prefs.getInt("mcp-port", 0)
+        set(value) = prefs.edit().putInt("mcp-port", value).apply()
+
+    var mcpToken: String
+        get() = prefs.getString("mcp-token", "") ?: ""
+        set(value) = prefs.edit().putString("mcp-token", value.trim()).apply()
+
+    /** Where the ready broadcast goes when the MCP server starts. */
+    var mcpCallbackPackage: String
+        get() = prefs.getString("mcp-callback", "ru.uvw.dshnc") ?: "ru.uvw.dshnc"
+        set(value) = prefs.edit().putString("mcp-callback", value.trim()).apply()
 
     /**
      * A random password: 20 characters from an alphabet without the pairs that look alike
