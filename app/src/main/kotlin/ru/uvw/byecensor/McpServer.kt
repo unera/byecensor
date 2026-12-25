@@ -2,6 +2,7 @@ package ru.uvw.byecensor
 
 import ru.uvw.byecensor.logic.AppSettings
 import ru.uvw.byecensor.logic.JournalExport
+import ru.uvw.byecensor.logic.McpProtocol
 import ru.uvw.byecensor.logic.tr
 import ru.uvw.byecensor.store.Store
 
@@ -14,8 +15,8 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.security.MessageDigest
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Semaphore
 
 /**
  * Local MCP server of byecensor.
@@ -26,7 +27,6 @@ import java.util.concurrent.CopyOnWriteArrayList
  * receives `notifications/tools/list_changed` over the SSE stream.
  */
 object McpServer {
-    private const val PROTOCOL = "2024-11-05"
     /** Human-readable contract version; increment the suffix when the tool contract changes. */
     private const val CONTRACT = "2026-12-25.2"
     private const val ACTION_READY = "ru.uvw.byecensor.MCP_READY"
@@ -35,6 +35,8 @@ object McpServer {
     @Volatile private var runningPort = 0
     @Volatile private var runningToken = ""
     private val sseClients = CopyOnWriteArrayList<Socket>()
+    private val activeSockets = CopyOnWriteArrayList<Socket>()
+    private val clientSlots = Semaphore(32)
 
     @Synchronized
     fun restart(context: Context) {
@@ -65,6 +67,7 @@ object McpServer {
         runningToken = token
         Thread({ acceptLoop(socket, app, token) }, "byecensor-mcp").apply { isDaemon = true }.start()
         ProxyService.State.log(tr("MCP: слушаю 127.0.0.1:{}", port))
+        notifyToolsChanged()
         val callback = store.mcpCallbackPackage
         if (callback.isNotBlank()) {
             runCatching {
@@ -85,17 +88,25 @@ object McpServer {
         runningToken = ""
         for (client in sseClients) runCatching { client.close() }
         sseClients.clear()
+        for (client in activeSockets) runCatching { client.close() }
+        activeSockets.clear()
     }
 
     /** Tell connected MCP clients that tools/list changed (after a config/tool change). */
     fun notifyToolsChanged() {
         val data = "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}\n\n"
-        for (client in sseClients) {
+        for (client in sseClients.toList()) {
+            if (client.isClosed) {
+                sseClients.remove(client)
+                activeSockets.remove(client)
+                continue
+            }
             runCatching {
                 client.getOutputStream().write(data.toByteArray(Charsets.UTF_8))
                 client.getOutputStream().flush()
             }.onFailure {
                 sseClients.remove(client)
+                activeSockets.remove(client)
                 runCatching { client.close() }
             }
         }
@@ -104,148 +115,92 @@ object McpServer {
     private fun acceptLoop(socket: ServerSocket, context: Context, token: String) {
         while (!socket.isClosed) {
             val client = runCatching { socket.accept() }.getOrNull() ?: break
-            Thread({ handleClient(client, context, token) }, "byecensor-mcp-client").apply { isDaemon = true }.start()
-        }
-    }
-
-    private fun handleClient(socket: Socket, context: Context, token: String) {
-        var keepOpen = false
-        try {
-            socket.soTimeout = 8_000
-            val input = socket.getInputStream()
-            val out = socket.getOutputStream()
-            val requestLine = readLine(input) ?: return
-            val parts = requestLine.split(' ')
-            val method = parts.getOrNull(0).orEmpty()
-            val path = parts.getOrNull(1).orEmpty().substringBefore('?')
-            val headers = LinkedHashMap<String, String>()
-            while (true) {
-                val line = readLine(input) ?: break
-                if (line.isEmpty()) break
-                val colon = line.indexOf(':')
-                if (colon > 0) headers[line.substring(0, colon).trim().lowercase()] = line.substring(colon + 1).trim()
-                if (headers.size > 100) break
+            if (!clientSlots.tryAcquire()) {
+                runCatching { client.close() }
+                continue
             }
-            val expected = "Bearer $token"
-            val auth = headers["authorization"].orEmpty()
-            if (token.isEmpty() || !MessageDigest.isEqual(auth.toByteArray(), expected.toByteArray())) {
-                respond(out, 401, "application/json", "{\"error\":\"unauthorized\"}")
-                return
-            }
-            if (method == "GET" && path == "/mcp/events") {
-                val head = "HTTP/1.1 200 OK\r\n" +
-                    "Content-Type: text/event-stream\r\n" +
-                    "Cache-Control: no-cache\r\n" +
-                    "Connection: keep-alive\r\n\r\n"
-                out.write(head.toByteArray(Charsets.UTF_8))
-                out.write(": connected\n\n".toByteArray(Charsets.UTF_8))
-                out.flush()
-                sseClients.add(socket)
-                keepOpen = true
-                return
-            }
-            if (method == "POST" && path == "/mcp") {
-                val length = headers["content-length"]?.toIntOrNull() ?: 0
-                if (length < 0 || length > 2_000_000) {
-                    respond(out, 413, "application/json", "{\"error\":\"too large\"}")
-                    return
+            activeSockets.add(client)
+            Thread({
+                val keepOpen = runCatching { handleClient(client, context, token) }.getOrDefault(false)
+                if (!keepOpen) {
+                    activeSockets.remove(client)
+                    runCatching { client.close() }
                 }
-                val body = String(readFully(input, length), Charsets.UTF_8)
-                val answer = handleRpc(context, body)
-                if (answer == null) {
-                    respond(out, 202, "application/json", "")
-                } else {
-                    respond(out, 200, "application/json", answer.toString())
-                }
-                return
+                clientSlots.release()
+            }, "byecensor-mcp-client").apply { isDaemon = true }.start()
+        }
+    }
+
+    /** @returns true when the socket stays open (SSE stream). */
+    private fun handleClient(socket: Socket, context: Context, token: String): Boolean {
+        socket.soTimeout = 8_000
+        val input = socket.getInputStream()
+        val out = socket.getOutputStream()
+        val requestLine = readLine(input) ?: return false
+        val parts = requestLine.split(' ')
+        if (parts.size < 2) {
+            respond(out, 400, "application/json", "{\"error\":\"bad request\"}")
+            return false
+        }
+        val method = parts[0]
+        val path = parts[1].substringBefore('?')
+        val headers = LinkedHashMap<String, String>()
+        while (true) {
+            val line = readLine(input) ?: return false
+            if (line.isEmpty()) break
+            val colon = line.indexOf(':')
+            if (colon > 0) headers[line.substring(0, colon).trim().lowercase()] = line.substring(colon + 1).trim()
+            if (headers.size > 100) {
+                respond(out, 400, "application/json", "{\"error\":\"too many headers\"}")
+                return false
             }
-            respond(out, 404, "application/json", "{\"error\":\"not found\"}")
-        } catch (_: Throwable) {
-            // a broken client is not a reason to disturb anything: just close it
-        } finally {
-            if (!keepOpen) runCatching { socket.close() }
         }
-    }
-
-    /** One JSON-RPC request; null means it was a notification and needs no response body. */
-    private fun handleRpc(context: Context, body: String): JSONObject? {
-        val request = runCatching { JSONObject(body) }.getOrNull()
-            ?: return rpcError(JSONObject.NULL, -32700, tr("неверный JSON"))
-        val method = request.optString("method")
-        val hasId = request.has("id")
-        val id: Any = if (hasId) request.opt("id") else JSONObject.NULL
-        if (!hasId) {
-            // notifications/initialized and friends: accepted without a reply
-            return null
+        val host = headers["host"].orEmpty()
+        if (!host.startsWith("127.0.0.1") && !host.startsWith("localhost")) {
+            respond(out, 400, "application/json", "{\"error\":\"bad host\"}")
+            return false
         }
-        val params = request.optJSONObject("params") ?: JSONObject()
-        return try {
-            val result: JSONObject = when (method) {
-                "initialize" -> JSONObject()
-                    .put("protocolVersion", PROTOCOL)
-                    .put("capabilities", JSONObject().put("tools", JSONObject().put("listChanged", true)))
-                    .put("serverInfo", JSONObject()
-                        .put("name", "byecensor")
-                        .put("version", version(context))
-                        .put("contract", CONTRACT))
-                "ping" -> JSONObject()
-                "tools/list" -> JSONObject().put("tools", tools())
-                "tools/call" -> toolResult(callTool(context, params))
-                else -> return rpcError(id, -32601, tr("метод не найден: {}", method))
+        if (!McpProtocol.authorized(headers["authorization"], token)) {
+            respond(out, 401, "application/json", "{\"error\":\"unauthorized\"}")
+            return false
+        }
+        if (method == "GET" && path == "/mcp/events") {
+            val head = "HTTP/1.1 200 OK\r\n" +
+                "Content-Type: text/event-stream\r\n" +
+                "Cache-Control: no-cache\r\n" +
+                "Connection: keep-alive\r\n\r\n"
+            out.write(head.toByteArray(Charsets.UTF_8))
+            out.write(": connected\n\n".toByteArray(Charsets.UTF_8))
+            out.flush()
+            sseClients.add(socket)
+            return true
+        }
+        if (method == "POST" && path == "/mcp") {
+            if (headers.containsKey("transfer-encoding")) {
+                respond(out, 411, "application/json", "{\"error\":\"Content-Length required\"}")
+                return false
             }
-            JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", result)
-        } catch (error: Throwable) {
-            rpcError(id, -32603, error.message ?: error.javaClass.simpleName)
+            val length = headers["content-length"]?.toIntOrNull() ?: -1
+            if (length < 0 || length > 2_000_000) {
+                respond(out, 413, "application/json", "{\"error\":\"too large or missing length\"}")
+                return false
+            }
+            val body = String(readFully(input, length), Charsets.UTF_8)
+            val answer = McpProtocol.handle(body, version(context), CONTRACT) { name, args ->
+                callTool(context, name, args)
+            }
+            if (answer == null) {
+                respond(out, 202, "application/json", "")
+            } else {
+                respond(out, 200, "application/json", answer.toString())
+            }
+            return false
         }
+        respond(out, 404, "application/json", "{\"error\":\"not found\"}")
+        return false
     }
 
-    private fun rpcError(id: Any, code: Int, message: String): JSONObject = JSONObject()
-        .put("jsonrpc", "2.0")
-        .put("id", id)
-        .put("error", JSONObject().put("code", code).put("message", message))
-
-    private fun tools(): JSONArray {
-        fun prop(type: String, description: String = "") =
-            JSONObject().put("type", type).also { if (description.isNotBlank()) it.put("description", description) }
-        val saveArgs = JSONObject()
-            .put("path", prop("string", "Абсолютный путь под /storage/emulated/0/Download/"))
-            .put("folder", prop("string", "Папка внутри Download, если path не задан"))
-            .put("name", prop("string", "Имя файла, если path не задан"))
-            .put("only", JSONObject().put("type", "string").put("enum", JSONArray().put("all").put("app"))
-                .put("description", "app — без построчных строк трафика"))
-        val setArgs = JSONObject()
-            .put("subscription", prop("string", "URL подписки"))
-            .put("speedUrl", prop("string", "URL теста скорости"))
-            .put("byedpiArgs", prop("string", "Аргументы ByeDPI"))
-            .put("byedpiEnabled", prop("boolean"))
-            .put("muxEnabled", prop("boolean"))
-            .put("viaServer", prop("boolean"))
-            .put("port", prop("integer", "Локальный SOCKS-порт"))
-            .put("httpPort", prop("integer", "Локальный HTTP-порт, 0 — выключить"))
-        val readArgs = JSONObject()
-            .put("pattern", prop("string", "Регулярное выражение для строк журнала; пусто — все строки"))
-            .put("only", JSONObject().put("type", "string").put("enum", JSONArray().put("all").put("app"))
-                .put("description", "app — без построчных строк трафика"))
-            .put("limit", prop("integer", "Сколько последних строк вернуть (1..1000, по умолчанию 200)"))
-        return JSONArray()
-            .put(tool("journal_export", "Сохранить журнал byecensor в файл в Download и вернуть путь", saveArgs))
-            .put(tool("journal_read", "Прочитать журнал byecensor прямо в ответе; можно отфильтровать pattern и limit", readArgs))
-            .put(tool("config_get", "Текущие настройки byecensor", JSONObject()))
-            .put(tool("config_set", "Изменить настройки byecensor", setArgs))
-            .put(tool("status", "Состояние byecensor: версия, прокси, выбранный профиль, MCP-порт", JSONObject()))
-    }
-
-    private fun tool(name: String, description: String, properties: JSONObject): JSONObject = JSONObject()
-        .put("name", name)
-        .put("description", description)
-        .put("inputSchema", JSONObject()
-            .put("type", "object")
-            .put("properties", properties)
-            .put("additionalProperties", false))
-
-    private fun callTool(context: Context, params: JSONObject): JSONObject {
-        val name = params.optString("name")
-        val args = params.optJSONObject("arguments") ?: JSONObject()
+    private fun callTool(context: Context, name: String, args: JSONObject): JSONObject {
         val store = Store(context)
         return when (name) {
             "journal_export" -> {
@@ -257,8 +212,7 @@ object McpServer {
                 val prefix = "/storage/emulated/0/Download/"
                 if (path.startsWith(prefix) && path.length > prefix.length) {
                     val relative = path.removePrefix(prefix)
-                    val dir = relative.substringBeforeLast('/', "")
-                    folder = dir
+                    folder = relative.substringBeforeLast('/', "")
                     fileName = relative.substringAfterLast('/')
                 } else {
                     folder = args.optString("folder").trim().ifBlank { "ByeCensor" }
@@ -266,7 +220,7 @@ object McpServer {
                 }
                 val written = JournalExport.write(context, folder, fileName, text)
                     ?: error(tr("не удалось записать файл журнала"))
-                ok(written, JSONObject()
+                McpProtocol.ok(written, JSONObject()
                     .put("path", written)
                     .put("bytes", text.toByteArray().size))
             }
@@ -275,6 +229,7 @@ object McpServer {
                 val all = if (onlyApp) ProxyService.State.own else ProxyService.State.lines
                 val pattern = args.optString("pattern")
                 val limit = args.optInt("limit", 200).coerceIn(1, 1000)
+                if (pattern.length > 200) throw IllegalArgumentException(tr("pattern длиннее 200 символов"))
                 val matched = if (pattern.isBlank()) {
                     all
                 } else {
@@ -283,22 +238,25 @@ object McpServer {
                     } catch (error: Throwable) {
                         throw IllegalArgumentException(tr("неверное регулярное выражение: {}", error.message ?: pattern))
                     }
-                    all.filter { regex.containsMatchIn(it) }
+                    all.filter { regex.containsMatchIn(it.take(2000)) }
                 }
                 val selected = matched.takeLast(limit)
                 val text = selected.joinToString("\n")
                 val structured = JSONObject()
                     .put("lines", selected.size)
                     .put("total", matched.size)
-                ok(text, structured)
+                McpProtocol.ok(text, structured)
             }
             "config_get" -> {
                 val values = AppSettings.get(store)
-                ok(values.toString(), values)
+                McpProtocol.ok(values.toString(), values)
             }
             "config_set" -> {
                 val values = LinkedHashMap<String, Any?>()
-                for (key in AppSettings.KEYS) if (args.has(key)) values[key] = args.opt(key)
+                for (key in args.keys()) {
+                    if (key !in AppSettings.KEYS) throw IllegalArgumentException(tr("неизвестный параметр: {}", key))
+                    if (args.has(key) && !args.isNull(key)) values[key] = args.opt(key)
+                }
                 val applied = AppSettings.apply(store, values)
                 if (applied.kernel.isNotEmpty()) {
                     store.configDirty = true
@@ -307,7 +265,7 @@ object McpServer {
                     }
                 }
                 val structured = JSONObject().put("changed", JSONArray(applied.changed))
-                ok(if (applied.changed.isEmpty()) tr("изменений нет") else applied.changed.joinToString(","), structured)
+                McpProtocol.ok(if (applied.changed.isEmpty()) tr("изменений нет") else applied.changed.joinToString(","), structured)
             }
             "status" -> {
                 val result = JSONObject()
@@ -316,21 +274,11 @@ object McpServer {
                     .put("proxyReady", ProxyService.State.ready)
                     .put("profile", store.selected()?.title() ?: JSONObject.NULL)
                     .put("mcpPort", store.mcpPort)
-                ok(result.toString(), result)
+                McpProtocol.ok(result.toString(), result)
             }
-            else -> error(tr("нет такого инструмента: {}", name))
+            else -> throw IllegalArgumentException(tr("нет такого инструмента: {}", name))
         }
     }
-
-    private fun ok(text: String, structured: JSONObject? = null): JSONObject {
-        val result = JSONObject()
-            .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", text)))
-            .put("isError", false)
-        if (structured != null) result.put("structuredContent", structured)
-        return result
-    }
-
-    private fun toolResult(result: JSONObject): JSONObject = result
 
     private fun version(context: Context): String = runCatching {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -342,9 +290,11 @@ object McpServer {
         val reason = when (status) {
             200 -> "OK"
             202 -> "Accepted"
+            400 -> "Bad Request"
             401 -> "Unauthorized"
-            413 -> "Payload Too Large"
             404 -> "Not Found"
+            411 -> "Length Required"
+            413 -> "Payload Too Large"
             else -> "Error"
         }
         val head = "HTTP/1.1 $status $reason\r\n" +
@@ -364,6 +314,7 @@ object McpServer {
             if (b == '\n'.code) break
             if (b != '\r'.code) buffer.write(b)
         }
+        if (buffer.size() >= 16_384) throw java.io.IOException("line too long")
         return buffer.toString("UTF-8")
     }
 

@@ -2,6 +2,18 @@
 
 Releases are tagged `vX.Y.Z`. Entries here are the source of the GitHub release notes.
 
+## 0.36.20
+
+- Security review fixes: exported ConfigActivity/ExportJournalActivity now accept calls only
+  from the dshnc package, BROWSABLE deep-link filters removed, unknown routing/journal hosts
+  rejected.
+- AppSettings validates the whole update before writing anything and reports only real changes;
+  MCP config_set rejects unknown parameters and wrong argument types.
+- JournalExport sanitizes paths, returns the real MediaStore path and cleans up on failure.
+- McpServer: constant-time token check, Host check, Content-Length required, client/header
+  limits, closing sockets on stop, JSON-RPC batch/parse/argument errors and tool errors as
+  isError; pure protocol extracted to McpProtocol with unit tests.
+
 ## 0.36.19
 
 - MCP tool `journal_read`: returns journal lines directly (no file), optional `pattern` regex

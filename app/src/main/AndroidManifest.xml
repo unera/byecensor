@@ -23,6 +23,7 @@
     <!-- «Поверх других приложений» — единственное разрешение, с которым Android разрешает
          открыть чужое приложение из фона. Выдаёт его человек, см. Launcher и экран автозапуска -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="ru.uvw.dshnc.permission.MCP_READY" />
 
     <application
         android:name=".ByecensorApp"
@@ -95,9 +96,9 @@
                 android:value="local SOCKS proxy for apps that support one" />
         </service>
 
-        <!-- Экспорт журнала по запросу другого приложения: без интерфейса, с токеном,
-             пишет файл в Download и возвращает путь. Нужен, когда читать журнал хочет
-             инструмент, который умеет только запускать активити (например узел DSH). -->
+        <!-- Экспорт журнала по запросу dshnc: без интерфейса, пишет файл в Download
+             и возвращает путь. Вызывающий пакет проверяется в активити; BROWSABLE
+             фильтр убран, чтобы веб-ссылки не могли дёргать активити из браузера. -->
         <activity
             android:name=".ExportJournalActivity"
             android:exported="true"
@@ -108,19 +109,18 @@
                 <action android:name="ru.uvw.byecensor.EXPORT_JOURNAL" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-            <!-- второй вход: ссылка byecensor://journal?token=…&path=… — так вызывают те,
-                 кто умеет открывать URI, но не умеет запускать произвольные действия -->
+            <!-- второй вход: byecensor://journal?path=… и byecensor://routing?path=… для dshnc
+                 (явный intent с package; BROWSABLE не добавляем) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="byecensor" android:host="journal" />
                 <data android:scheme="byecensor" android:host="routing" />
             </intent-filter>
         </activity>
 
-        <!-- Настройка параметров по запросу другого приложения (например адрес подписки):
-             без интерфейса, с тем же токеном, что и экспорт журнала. -->
+        <!-- Настройка параметров по запросу dshnc (адрес подписки, MCP и т.п.):
+             без интерфейса; вызывающий пакет проверяется в активити. -->
         <activity
             android:name=".ConfigActivity"
             android:exported="true"
@@ -134,7 +134,6 @@
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="byecensor" android:host="config" />
             </intent-filter>
         </activity>
