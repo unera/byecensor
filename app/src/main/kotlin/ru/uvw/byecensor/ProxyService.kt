@@ -82,8 +82,8 @@ class ProxyService : Service() {
     /**
      * One rebuild at a time.
      *
-     * Restarts are asked for from four places at once — the tun switch, the network callback, the
-     * health watchdog and the screen — and they run on different threads. Interleaved, they killed
+     * Restarts are asked for from three places at once — the tun switch, the network callback and
+     * the screen — and they run on different threads. Interleaved, they killed
      * each other's children: the second start's `stopMieru()` shot the client the first start had
      * just brought up, and the uplink stayed dead while the kernel looked alive. The lock is
      * reentrant, so `replaceKernel` can still call `stopKernel` and `launchKernel` inside it.
@@ -203,7 +203,6 @@ class ProxyService : Service() {
         started.onSuccess {
             holdWakeLock()
             watchNetwork()
-            watchHealth()
             watchTraffic()
             watchKeepAlive()
             watchGeo()
@@ -240,12 +239,10 @@ class ProxyService : Service() {
      */
     private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
     /** Whether the watchdog cycle is running; it lives on the scheduler, not on a thread of its own. */
-    private val healthStarted = java.util.concurrent.atomic.AtomicBoolean(false)
     /** The geo files watcher runs once per service start; the download is one at a time. */
     private val geoStarted = java.util.concurrent.atomic.AtomicBoolean(false)
     private val geoBusy = java.util.concurrent.atomic.AtomicBoolean(false)
     /** Bumped when a verification is cancelled by a success; stale probes then do nothing. */
-    private val healthToken = java.util.concurrent.atomic.AtomicInteger(0)
     /** When the kernel was last restarted because the network changed. */
     private var lastNetworkRestart = 0L
     /** The transport the kernel was built for; -1 until the first callback. */
@@ -421,68 +418,11 @@ class ProxyService : Service() {
     }
 
     /**
-     * The backstop for a tunnel that died without any event at all.
-     *
-     * A single slow probe means nothing: through a long chain a request may take four seconds and
-     * still succeed. So a failed probe starts a verification, not a restart — three more probes at
-     * five, fifteen and twenty-five seconds, and only if all of them fail is the kernel rebuilt.
-     * A successful probe anywhere in the window ends it.
+     * The backstop for a tunnel that died without any event at all used to probe through the
+     * proxy every 30 seconds. That constant heartbeat is noisy on the wire and looks like a
+     * pattern, so it is gone: the tunnel is checked only when the connection parameters change
+     * (network transport, addresses, DNS), via [networkEvent].
      */
-    private fun watchHealth() {
-        if (!healthStarted.compareAndSet(false, true)) return
-        scheduler.schedule({ healthCycle() }, IDLE_INTERVAL, java.util.concurrent.TimeUnit.SECONDS)
-    }
-
-    private fun healthCycle() {
-        if (kernel == null) {
-            healthStarted.set(false)
-            return
-        }
-        if (probeThroughTunnel()) {
-            scheduler.schedule({ healthCycle() }, IDLE_INTERVAL, java.util.concurrent.TimeUnit.SECONDS)
-            return
-        }
-        val token = healthToken.incrementAndGet()
-        val failures = java.util.concurrent.atomic.AtomicInteger(1)
-        State.event(tr("ошибка: проба не прошла — проверяю ещё раз через 5, 15 и 25 секунд"))
-        for (delay in VERIFY_DELAYS) {
-            scheduler.schedule({
-                if (token != healthToken.get() || kernel == null) return@schedule
-                if (probeThroughTunnel()) {
-                    // the tunnel answered after all: a slow moment, not a failure
-                    healthToken.incrementAndGet()
-                    State.event(tr("ошибка: проба прошла со второй попытки — туннель жив"))
-                    return@schedule
-                }
-                failures.incrementAndGet()
-            }, delay, java.util.concurrent.TimeUnit.SECONDS)
-        }
-        scheduler.schedule({
-            if (token != healthToken.get() || kernel == null) return@schedule
-            if (failures.get() < VERIFY_DELAYS.size + 1) return@schedule
-            State.event(tr("ошибка: туннель не отвечает {} пробы подряд — пересобираю ядро", failures.get()))
-            runCatching {
-                getSystemService(ConnectivityManager::class.java)?.bindProcessToNetwork(null)
-            }
-            rebuilds.execute { replaceKernel() }
-        }, VERIFY_TOTAL, java.util.concurrent.TimeUnit.SECONDS)
-    }
-
-    /**
-     * One connection through the proxy, nothing more.
-     *
-     * The watchdog runs every half a minute; it does not need a page from ipify to know that the
-     * tunnel carries packets, and a slow target would look exactly like a dead tunnel. A SOCKS
-     * CONNECT that succeeds is the whole answer.
-     */
-    private fun probeThroughTunnel(): Boolean {
-        val store = Store(this)
-        return runCatching {
-            Probe.ping(store.port, store.user, store.password, timeoutMs = PROBE_TIMEOUT_MS)
-        }.getOrNull()?.ok == true
-    }
-
-
     /**
      * Bind the ports the apps are pointed at, once per service lifetime.
      *
@@ -1628,16 +1568,10 @@ class ProxyService : Service() {
     }
 
     companion object {
-        /** Watchdog: idle interval, verification offsets and their total, probe timeout. */
-        private const val IDLE_INTERVAL = 30L
         /** Geo files: first look after the kernel is up, then every hour, download once a day. */
         private const val GEO_CHECK_DELAY = 20L
         private const val GEO_CYCLE_SECONDS = 3600L
         private const val GEO_CHECK_INTERVAL = 24L * 60L * 60L * 1000L
-        private val VERIFY_DELAYS = longArrayOf(5, 15, 25)
-        private const val VERIFY_TOTAL = 35L
-        /** A long chain answers in four seconds; timing it out at three was a false alarm. */
-        private const val PROBE_TIMEOUT_MS = 8_000
 
         /**
          * One reading is handed out once, so two readers folding at the same moment would lose

@@ -2,6 +2,13 @@
 
 Releases are tagged `vX.Y.Z`. Entries here are the source of the GitHub release notes.
 
+## 0.36.13
+
+- Removed the periodic 30-second health ping through the tunnel: it was a constant, recognisable
+  pattern on the wire (and left a `socks: 1.1.1.1:443 done in=0 out=0` line in the amneziawg
+  journal every half minute). The tunnel is now probed only when the connection parameters change
+  (network transport, addresses or DNS), as before.
+
 ## 0.36.12
 
 - Journal: the sing-box startup note about reading `/data/system/packages.xml` stays in the
