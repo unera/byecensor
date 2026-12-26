@@ -1,5 +1,6 @@
 package ru.uvw.byecensor
 
+import ru.uvw.byecensor.logic.CallerCheck
 import ru.uvw.byecensor.logic.tr
 
 import android.app.Activity
@@ -59,12 +60,7 @@ class ExportJournalActivity : Activity() {
     }
 
     /** True only for the dshnc node (or ourselves); a browser link has another package. */
-    private fun allowedCaller(): Boolean {
-        val launched = if (android.os.Build.VERSION.SDK_INT >= 22) launchedFromPackage else null
-        val calling = callingPackage
-        return launched == "ru.uvw.dshnc" || calling == "ru.uvw.dshnc" ||
-            launched == packageName || calling == packageName
-    }
+    private fun allowedCaller(): Boolean = CallerCheck.allows(callingPackage, packageName)
 
     /** A parameter from the URI query when the call is a link, otherwise from the extras. */
     private fun param(name: String): String =

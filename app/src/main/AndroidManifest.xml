@@ -96,6 +96,11 @@
                 android:value="local SOCKS proxy for apps that support one" />
         </service>
 
+        <provider
+            android:name=".ConfigProvider"
+            android:authorities="ru.uvw.byecensor.config"
+            android:exported="true" />
+
         <!-- Экспорт журнала по запросу dshnc: без интерфейса, пишет файл в Download
              и возвращает путь. Вызывающий пакет проверяется в активити; BROWSABLE
              фильтр убран, чтобы веб-ссылки не могли дёргать активити из браузера. -->

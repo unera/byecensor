@@ -2,6 +2,15 @@
 
 Releases are tagged `vX.Y.Z`. Entries here are the source of the GitHub release notes.
 
+## 0.36.21
+
+- ConfigActivity and ExportJournalActivity no longer call `Activity.getLaunchedFromPackage()`,
+  which exists only on API 34+ (NoSuchMethodError on Android 13). Both now accept only a named
+  dshnc or own package through `CallerCheck` (tested); an unnamed caller is refused.
+- New exported ContentProvider `ru.uvw.byecensor.config` (method `configure`) identifies the
+  caller by Binder uid and lets dshnc configure MCP/subscription from a background service;
+  ConfigActivity and the provider share `ConfigApi` so the validation stays in one place.
+
 ## 0.36.20
 
 - Security review fixes: exported ConfigActivity/ExportJournalActivity now accept calls only
